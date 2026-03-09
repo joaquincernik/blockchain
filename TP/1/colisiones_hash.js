@@ -2,11 +2,12 @@ const crypto = require("crypto");
 const axios = require("axios");
 const FormData = require("form-data");
 
-const base = "test.user@example.com";
+//const base = "jcernik294@alumnos.iua.edu.ar";
+const base = "abidone525@alumnos.iua.edu.ar";
 const hashes = new Map();
 let i = 0;
 const server =
-  "https://cripto.iua.edu.ar/blockchain/collision/test.user@example.com/answer";
+  `https://cripto.iua.edu.ar/blockchain/collision/${base}/answer`;
 
 async function comprobarServer(mensaje1, mensaje2) {
   const formData = new FormData();
@@ -26,8 +27,13 @@ async function comprobarServer(mensaje1, mensaje2) {
 }
 
 while (true) {
-  let randomSuffix = crypto.randomBytes(4).toString("hex");
-  //console.log(randomSuffix);
+ // let randomSuffix = crypto.randomBytes(3).toString("base64");
+  let randomSuffix = i.toString(10);
+ /* console.log('====================================');
+  console.log(randomSuffix);
+  console.log('====================================');
+  */
+ //console.log(randomSuffix);
 
   let mailPrueba = base + randomSuffix; //ejemplo joaquicernik@gmail.com!!!#2
 
@@ -42,7 +48,6 @@ while (true) {
   //update le pasa la palabra a hashear
   //digest lo devuelve en hexa
   //substring cortamos los bits que nos interesa, 48bits = 12 digitos
-
   if (hashes.has(hash)) {
     if (randomSuffix !== hashes.get(hash)) {
       //hashes.has() es una propiedad del map
