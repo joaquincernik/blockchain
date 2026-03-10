@@ -7,27 +7,6 @@ const server = `https://cripto.iua.edu.ar/blockchain/pow/${email}/blocks`;
 let bloqueAnterior = {};
 let nuevoBloque = Buffer.alloc(96);
 let hashBloqueAnterior;
-
-async function publicaBloque() {
-  const encodedBlock = nuevoBloque.toString("base64");
-  const form = new FormData();
-  form.append("block", encodedBlock);
-  try {
-    console.log("Enviando bloque al servidor...");
-    const response = await axios.post(server, form, {
-      headers: {
-        ...form.getHeaders(), // Esto configura el Content-Type correctamente
-      },
-    });
-    console.log('\n====================================');
-    console.log("Respusta del server");
-    console.log(response.status);
-    console.log(response.data);
-    console.log('====================================');
-  } catch (error) {
-    console.log(error);
-  }
-}
 async function llamarUltimoBloque() {
   try {
     const response = await axios.get(server + "/latest");
@@ -146,9 +125,30 @@ El hash del correo electrónico del minero.
   console.log("Nonce:" + nonce);
   console.log("====================================");
   publicaBloque();
-
-
 }
+
+
+async function publicaBloque() {
+  const encodedBlock = nuevoBloque.toString("base64");
+  const form = new FormData();
+  form.append("block", encodedBlock);
+  try {
+    console.log("Enviando bloque al servidor...");
+    const response = await axios.post(server, form, {
+      headers: {
+        ...form.getHeaders(), // Esto configura el Content-Type correctamente
+      },
+    });
+    console.log('\n====================================');
+    console.log("Respusta del server");
+    console.log(response.status);
+    console.log(response.data);
+    console.log('====================================');
+  } catch (error) {
+    console.log(error);
+  }
+}
+
 
 //estructura del bloque, todo es big endian
 // numero de bloque             -> 64 bits

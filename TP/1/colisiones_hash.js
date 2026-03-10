@@ -2,8 +2,7 @@ const crypto = require("crypto");
 const axios = require("axios");
 const FormData = require("form-data");
 
-//const base = "jcernik294@alumnos.iua.edu.ar";
-const base = "abidone525@alumnos.iua.edu.ar";
+const base = "jcernik294@alumnos.iua.edu.ar";
 const hashes = new Map();
 let i = 0;
 const server =
@@ -28,7 +27,7 @@ async function comprobarServer(mensaje1, mensaje2) {
 
 while (true) {
  // let randomSuffix = crypto.randomBytes(3).toString("base64");
-  let randomSuffix = i.toString(10);
+  let randomSuffix = i.toString(16);
  /* console.log('====================================');
   console.log(randomSuffix);
   console.log('====================================');
