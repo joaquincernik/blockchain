@@ -31,31 +31,8 @@ async function getClavePublica() {
 }
 
 async function firmarMensajes() {
-  /*let mensaje1 = "hola";
-  let mensaje1B64 = btoa(mensaje1);*/
   let mensaje1Final, mensaje2Final, s1, s2, rDuplicado;
-
-  /*  const form = new FormData();
-  form.append("message", mensaje1B64);
-*/
   let rRecibidos = new Map();
-  /*try {
-    const response = await axios.post(serverGetFirma, form, {
-      headers: form.getHeaders(),
-      transformResponse: [(data) => data],
-    });
-    // REGEX TRICK: Wrap large raw numbers in quotes so they become strings
-    const fixedJson = response.data.replace(
-      /(:\s*)([0-9]+)(\s*[,}])/g,
-      '$1"$2"$3',
-    );
-    const parsed = JSON.parse(fixedJson);
-    console.log(parsed);
-    rRecibidos.set(BigInt(parsed.r), BigInt(parsed.s));
-    console.log(BigInt(parsed.r));
-  } catch (error) {
-    console.log(error);
-  }*/
   let contador = 0;
   try {
     while (true) {
@@ -79,7 +56,6 @@ async function firmarMensajes() {
       let rRecibido = BigInt(parsed2.r);
       let sRecibido = BigInt(parsed2.s);
 
-
       let dataUtil = []; //necesito saber el s y el mensaje que guarde
       dataUtil[0] = mensaje;
       dataUtil[1] = sRecibido;
@@ -98,7 +74,9 @@ async function firmarMensajes() {
         s2 = sRecibido;
 
         console.log("Mensaje 1");
-        mensaje1Final = rRecibidos.get(rRecibido)[0]
+        console.log(mensaje);
+        
+        mensaje1Final = rRecibidos.get(rRecibido)[0];
         mensaje2Final = mensaje;
 
         break;
@@ -126,6 +104,7 @@ async function firmarMensajes() {
     const responseAnswer = await axios.post(serverRespuesta, formRespuesta, {
       headers: formRespuesta.getHeaders(),
     });
+    console.log(responseAnswer.status);
     console.log(responseAnswer.data);
   } catch (error) {
     console.log(error);

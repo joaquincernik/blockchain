@@ -7,7 +7,7 @@ const FormData = require("form-data");
 async function llamarServer() {
   try {
     const response = await axios.get(server);
-    console.log(response.data); //para confirmar que tenga 96 bytes
+    console.log(response.data);
     return response.data;
   } catch (error) {
     console.log(error);
