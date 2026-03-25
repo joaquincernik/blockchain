@@ -1,6 +1,4 @@
 #!/usr/bin/env python3
-import json
-
 from web3 import Web3
 import argparse
 import sys
@@ -108,11 +106,11 @@ if __name__ == "__main__":
     # La URI elegida por el usuario está disponible como args.uri
     # Lo que sigue probablemente debería estar encerrado en un bloque try: ... except:
     if args.command == "balance":
-        addressChecked = address(args.account)
+        addressChecked = args.account
         balance(w3.to_checksum_address(args.account), args.unit)
     elif args.command == "transfer":
-        addressChecked = address(args.src)
-        addressChecked = address(args.dst)
+        addressChecked = args.src
+        addressChecked = args.dst
         transfer(args.src, args.dst, args.amount, args.unit)
     elif args.command == "accounts":
         accounts()

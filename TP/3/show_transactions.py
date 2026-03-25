@@ -27,7 +27,90 @@ digraph Transfers {
 }
 """
 import argparse
+from web3 import Web3
+from web3.middleware import ExtraDataToPOAMiddleware
 
+DEFAULT_WEB3_URI = "~/blockchain-iua/bfatest/node/geth.ipc"
+w3 = Web3(Web3.IPCProvider(DEFAULT_WEB3_URI))
+w3.middleware_onion.inject(ExtraDataToPOAMiddleware, layer=0)
+
+
+
+def buscarTransacciones(primer_bloque, ultimo_bloque, addresses, add, short):
+    print(f"Buscando transacciones entre los bloques {primer_bloque} y {ultimo_bloque}...")
+    lista_transacciones = []
+    for i in range(primer_bloque, ultimo_bloque + 1):
+        bloque = w3.eth.get_block(i, full_transactions = True)
+        if len(bloque.transactions) > 0:
+            for tx in bloque.transactions:
+                
+                #miro solamente las transf de ether
+                if tx.value != 0:
+                    
+                    #aca tomo solamente las direcciones que me dan
+                    if len(addresses) > 0:
+                        if tx['from'] in addresses or tx.to in addresses:
+                            tx_hash = tx.hash 
+                            origen = tx['from']
+                            destino = tx.to
+                            
+                            #aca chequeamos add
+                            if add:
+                                if origen not in addresses:
+                                    addresses.append(origen)
+                                if destino not in addresses:
+                                    addresses.append(destino)
+                            # Convertimos el valor de Wei a Ether para leerlo mejor
+                            valor_eth = w3.from_wei(tx.value, 'ether')
+                            if short:
+                                origen = origen[2:10]
+                                destino = destino[2:10] #aca cortamos si te piden el short
+                            lista_transacciones.append({
+                            "hash": tx_hash,
+                            "origen": origen,
+                            "destino": destino,
+                            "value": valor_eth,
+                            "numero_bloque": i 
+                            })
+                            print("Se agrego una transaccion a la lista ...")
+                            
+                    else:
+                        tx_hash = tx.hash 
+                        origen = tx['from']
+                        destino = tx.to
+                        # Convertimos el valor de Wei a Ether para leerlo mejor
+                        valor_eth = w3.from_wei(tx.value, 'ether')
+                        if short:
+                            origen = origen[2:10]
+                            destino = destino[2:10] #aca cortamos si te piden el short
+                        lista_transacciones.append({
+                        "hash": tx_hash,
+                        "origen": origen,
+                        "destino": destino,
+                        "value": valor_eth,
+                        "numero_bloque": i 
+                        })
+                        print("Se agrego una transaccion a la lista ...")
+        if i % 250000 == 0:
+            print(f"Inspeccionando bloque {i}")
+    imprimir_transacciones_plain(lista_transacciones)
+    imprimir_transacciones_graphviz(lista_transacciones)
+    
+    
+def imprimir_transacciones_plain(lista_transacciones):
+    for transaccion in lista_transacciones:
+        print(f"plain: {transaccion['origen']} ->  {transaccion['destino']}: {transaccion['value']} ETH ({transaccion['numero_bloque']})")        
+        
+
+def imprimir_transacciones_graphviz(lista_transacciones):
+    print("digraph Transfers {")
+    
+    for transaccion in lista_transacciones:
+        origen = transaccion['origen']
+        destino = transaccion['destino']
+        print(f'"{origen}" -> "{destino}" [label="{transaccion["value"]} ETH ({transaccion["numero_bloque"]})"]')
+        
+    print("}")
 
 def address(x):
     """Verifica si su argumento tiene forma de dirección ethereum válida"""
@@ -43,7 +126,6 @@ def address(x):
 
 
 if __name__ == "__main__":
-    DEFAULT_WEB3_URI = "~/blockchain-iua/devnet/node/geth.ipc"
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "addresses",
@@ -70,7 +152,7 @@ if __name__ == "__main__":
         "-l",
         help="Último bloque del rango en el cual buscar",
         type=int,
-        default="latest",
+        default=w3.eth.block_number,
     )
     parser.add_argument(
         "--format",
@@ -87,4 +169,10 @@ if __name__ == "__main__":
         "--uri", help="URI para la conexión con geth", default=DEFAULT_WEB3_URI
     )
     args = parser.parse_args()
-    print("No implementado")
+    buscarTransacciones(
+        args.first_block,
+        args.last_block,
+        args.addresses,
+        args.add,
+        args.short
+    )
