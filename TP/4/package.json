@@ -1,0 +1,19 @@
+{
+  "name": "4",
+  "version": "1.0.0",
+  "description": "En la red de testeo de la BFA se encuentra desplegado un contrato en la dirección `0xA2e82b0666a291c53F374E34A6C09fBA873aB0f2`. Dicho contrato provee funcionalidades de sello de tiempo, y provee una interface equivalente a la siguiente:",
+  "main": "api_rest.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "type": "module",
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "ethers": "^6.16.0",
+    "express": "^5.2.1",
+    "swagger-ui-express": "^5.0.1",
+    "yamljs": "^0.3.0"
+  }
+}
