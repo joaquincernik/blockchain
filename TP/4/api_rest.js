@@ -5,9 +5,18 @@ import path from "node:path";
 import readline from "node:readline";
 import swaggerUi from "swagger-ui-express";
 import YAML from "yamljs";
+import cors from "cors"
 
 const app = express();
+app.use(cors())
 app.use(express.json());
+//middleware para ver si se parseo bien
+app.use((err, req, res, next) => {
+  if (err instanceof SyntaxError && err.status === 400 && "body" in err) {
+    return res.status(400).json({ message: "JSON inválido" });
+  }
+  next(err);
+});
 
 // --------- swagger ------------
 const swaggerDocument = YAML.load("./openapi.yaml");
@@ -20,50 +29,100 @@ const blockchain = {
   provider: null,
   contract: null,
 };
+
+const runtimeConfig = {
+  passwordFilePath: process.argv[2] ? path.resolve(process.argv[2]) : null,
+};
 app.get("/stamped/:hash", async (req, res) => {
-  try {
-    const hash = req.params.hash.startsWith("0x")
-      ? req.params.hash
-      : `0x${req.params.hash}`;
-
-    if (!ethers.isHexString(hash)) {
-      return res.status(400).json({ message: "Hash inválido." });
-    }
-
-    const bytes = ethers.getBytes(hash);
-    if (bytes.length !== 32) {
-      return res.status(400).json({
-        message: "Hash inválido. Debe ser de 32 bytes.",
-      });
-    }
-
-    const result = await blockchain.contract.stamped(hash);
-
-    const signer = result.signer;
-    const blockNumber = Number(result.blockNumber);
-
-    //hash no encontrado
-    if (blockNumber == 0 && signer == 0) {
-      return res.status(404).json({
-        message: "El hash no ha sido registrado",
-      });
-    }
-
-    //hash encontrado
-    return res.status(200).json({
-      signer,
-      blockNumber,
+  const hash = checkHash(req.params.hash);
+  if (hash == 1)
+    //hash mal formado
+    return res.status(400).json({
+      message: "Hash invalido",
     });
-  } catch (error) {
-    res.status(400).json({ message: error.message });
+
+  const result = await blockchain.contract.stamped(hash); //llamada al contrato
+  const signer = result.signer;
+  const blockNumber = Number(result.blockNumber);
+
+  //hash no encontrado
+  if (blockNumber == 0 && signer == 0) {
+    return res.status(404).json({
+      message: "El hash no ha sido registrado",
+    });
   }
+
+  //hash encontrado
+  return res.status(200).json({
+    signer,
+    blockNumber,
+  });
 });
 
 app.post("/stamp", async (req, res) => {
+  //check de la cabecera
+  if (!req.is("application/json"))
+    return res
+      .status(400)
+      .json({ message: "Content-Type debe ser application/json" });
+
+  //check del hash
+  const hash = checkHash(req.body.hash);
+  if (hash == 1)
+    //hash mal formado
+    return res.status(400).json({
+      message: "Hash invalido",
+    });
+
+  let signature = null;
+  if (req.body.signature !== undefined)
+    signature = checkSignature(req.body.signature, hash);
+  if (signature == 1)
+    //esto devuelve si esta mal formada
+    return res.status(400).json({ message: "Signature invalida" });
+
+  //check si esta firmado el hash
+  const resultHashSigned = await blockchain.contract.stamped(hash); //llamada al contrato
+  const signer = resultHashSigned.signer;
+  const blockNumber = Number(resultHashSigned.blockNumber);
+
+  //hash  encontrado
+  if (blockNumber !== 0 && signer !== 0) {
+    return res.status(403).json({
+      message: "El hash ha sido registrado",
+      signer,
+      blockNumber,
+    });
+  }
+
   try {
-    
+    if (signature == null) {
+      const tx = await blockchain.contract.stamp(hash);
+      const receipt = await tx.wait();
+      if (receipt.status === 1) {
+        const blockNumber = Number(receipt.blockNumber);
+        return res.status(201).json({
+          transaction: receipt.hash,
+          blockNumber,
+        });
+      } else {
+        return res.status(500).json(receipt);
+      }
+    } else {
+      const tx = await blockchain.contract.stampSigned(hash, signature);
+      const receipt = await tx.wait();
+      if (receipt.status === 1) {
+        const blockNumber = Number(receipt.blockNumber);
+        return res.status(201).json({
+          transaction: receipt.hash,
+          blockNumber,
+        });
+      } else {
+        return res.status(500).json(receipt);
+      }
+    }
   } catch (error) {
-    res.status(400).json({ message: error.message });
+    return res.status(500).json(error);
   }
 });
 
@@ -95,13 +154,15 @@ app.listen(PORT, async () => {
       contractAbi,
       provider,
     );
-    blockchain.contract = contract;
+
+    const contractSigned = contract.connect(wallet);
+    blockchain.contract = contractSigned;
 
     console.log("Conectado exitosamente con el contrato\n");
 
     console.log(`API REST corriendo en http://localhost:${PORT} ...`);
     console.log(
-      `Explorador interactivo listo en http://localhost:${PORT}/api-docs ...`,
+      `API swagger corriendo en http://localhost:${PORT}/api-docs ...`,
     );
   } catch (error) {
     console.error(error);
@@ -109,6 +170,43 @@ app.listen(PORT, async () => {
 });
 
 // --------------------------------- Funciones utiles  ---------------------------------------------------
+
+function checkHash(hashInicial) {
+  try {
+    if (hashInicial == undefined) return 1;
+    let hash = hashInicial.startsWith("0x") ? hashInicial : `0x${hashInicial}`;
+
+    if (!ethers.isHexString(hash)) {
+      return 1;
+    }
+
+    const bytes = ethers.getBytes(hash);
+    if (bytes.length !== 32) {
+      return 1;
+    }
+    return hash;
+  } catch (error) {
+    return 1;
+  }
+}
+
+function checkSignature(signInicial, hash) {
+  try {
+    let signature = signInicial.startsWith("0x")
+      ? signInicial
+      : `0x${signInicial}`;
+    if (!ethers.isHexString(signature)) return 1;
+    const bytes = ethers.getBytes(signature);
+    if (bytes.length !== 65) return 1;
+
+    //aca es una prueba si el signature se correspone con el hash
+    const message = ethers.getBytes(hash);
+    const recovered = ethers.verifyMessage(message, signature);
+    return signature;
+  } catch (error) {
+    return 1;
+  }
+}
 
 function getOldestAccount(directorio) {
   try {
@@ -133,7 +231,7 @@ function getOldestAccount(directorio) {
 }
 
 async function getWalletFromKeystore(provider, keystoreFilePath) {
-  const password = await askPassword("Ingrese contraseña: ");
+  const password = await getWalletPassword();
   const encryptedJson = fs.readFileSync(keystoreFilePath, "utf8"); //aca ya lei el archivo que tiene la privkey
 
   try {
@@ -144,6 +242,20 @@ async function getWalletFromKeystore(provider, keystoreFilePath) {
     return wallet.connect(provider);
   } catch (error) {
     throw new Error(error);
+  }
+}
+
+async function getWalletPassword() {
+  if (!runtimeConfig.passwordFilePath) {
+    return askPassword("Ingrese contraseña: ");
+  }
+
+  try {
+    return fs.readFileSync(runtimeConfig.passwordFilePath, "utf8").trim();
+  } catch (error) {
+    throw new Error(
+      `No se pudo leer el archivo de contraseña: ${runtimeConfig.passwordFilePath}`,
+    );
   }
 }
 

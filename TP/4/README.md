@@ -88,6 +88,100 @@ En el caso de implementar un programa de línea de comandos, este debe admitir d
 
 ## Resolución del práctico
 
+### Implementación realizada
+
+La entrega quedó resuelta con dos componentes en Node.js:
+
+* `api_rest.js`: servidor Express que expone la API REST del contrato `Stamper`.
+* `webapp/`: aplicación web realizada con Vue.js y Tailwind CSS que permite:
+  * seleccionar un archivo local;
+  * calcular su hash SHA-256 en el navegador;
+  * verificar si el hash ya fue registrado;
+  * registrar el hash usando la API REST.
+
+La aplicación web no sube el archivo completo al servidor: solo calcula el hash localmente y envía ese valor hexadecimal a la API.
+
+### Requisitos
+
+* Node.js 16 o superior
+* npm
+* Acceso al nodo Ethereum de la BFA mediante IPC
+* Keystore local en `~/.ethereum/keystore`
+
+### Ejecución de la API REST
+
+Instalar dependencias:
+
+```bash
+npm install
+```
+
+Iniciar la API REST pidiendo la contraseña por consola:
+
+```bash
+node api_rest.js
+```
+
+También puede iniciarse indicando un archivo con la contraseña de la cuenta:
+
+```bash
+node api_rest.js /ruta/al/archivo_contrasena.txt
+```
+
+La API queda disponible en:
+
+* `http://localhost:5000`
+* `http://localhost:5000/api-docs`
+
+### Ejecución de la aplicación web
+
+Instalar dependencias del frontend:
+
+```bash
+cd webapp
+npm install
+```
+
+Crear un archivo `.env` a partir del ejemplo:
+
+```bash
+cp .env.example .env
+```
+
+Por defecto la aplicación usa la API en `http://localhost:5000`. Si fuese necesario, cambiar `VITE_API_BASE_URL` en `.env`.
+
+Levantar la aplicación en desarrollo:
+
+```bash
+npm run dev
+```
+
+Luego abrir:
+
+```text
+http://localhost:3000
+```
+
+Para generar la versión lista para servir:
+
+```bash
+npm run build
+```
+
+Para servir la versión compilada:
+
+```bash
+npm run start
+```
+
+### Uso de la aplicación web
+
+1. Seleccionar un archivo desde la interfaz.
+2. Esperar a que la aplicación calcule el hash SHA-256.
+3. Presionar `Verificar registro` para consultar `GET /stamped/:hash`.
+4. Si el hash no existe, presionar `Registrar hash` para enviar `POST /stamp`.
+5. Revisar en pantalla el JSON devuelto por la API, incluyendo `signer`, `blockNumber` o `transaction` según corresponda.
+
 Debemos desarrollar un servidor que se comunique por un lado con un usuario, mediante la API REST, y por otro lado, con un contrato ya desplegado.
 
 La interacción con un contrato se realiza en última instancia mediante transacciones que tienen como destino la dirección del contrato, pero las distintas bibliotecas nos proporcionan métodos que simplifican esta tarea. Los ejemplos que siguen corresponden a la biblioteca `web3` de Python, pero pueden adaptarse a otros lenguajes.
