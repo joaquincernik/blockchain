@@ -26,7 +26,6 @@ contract Ballot {
     // Cantidad de votantes
     uint public numVoters;
 
-
     // Arreglo dinámico de propuestas.
     Proposal[] public proposals;
 
@@ -76,7 +75,7 @@ contract Ballot {
             "Only chairperson can invoke this function."
         );
         require(voters[voter].canVote, "Voter has no right to vote");
-        require(!isStarted, "No empezo la votacion todavia");
+        require(!isStarted, "Voting has already started.");
         voters[voter].canVote = false;
         numVoters -= 1;
     }
@@ -86,7 +85,19 @@ contract Ballot {
     // No se puede ejecutar si la votación ya comenzó
     // Si el votante ya puede votar, no hace nada.
     // Actualiza numVoters
-    function giveAllRightToVote(address[] memory list) public {}
+    function giveAllRightToVote(address[] memory list) public {
+        require(
+            msg.sender == chairperson,
+            "Only chairperson can invoke this function."
+        );
+        require(!isStarted, "Voting has already started.");
+        for (uint i = 0; i < list.length; i++) {
+            address addressVotante = list[i];
+            if (!voters[addressVotante].canVote) {
+                giveRightToVote(addressVotante);
+            }
+        }
+    }
 
     // Devuelve la cantidad de propuestas
     function numProposals() public view returns (uint) {
@@ -142,6 +153,10 @@ contract Ballot {
         Voter storage sender = voters[msg.sender];
         require(sender.canVote, "Has no right to vote");
         require(!sender.voted, "Already voted.");
+
+        require(isStarted, "Voting has not started yet.");
+        require(!isEnded, "Voting has already ended.");
+
         sender.voted = true;
         sender.vote = proposal;
 
@@ -158,7 +173,36 @@ contract Ballot {
         public
         view
         returns (uint[] memory winningProposal_)
-    {}
+    {
+        require(isEnded, "Voting has not ended yet.");
+
+        uint maxVotos = 0;
+        uint cantidadGanadores = 0;
+
+        for (uint i = 0; i < proposals.length; i++) {
+            if (proposals[i].voteCount > maxVotos) {
+                maxVotos = proposals[i].voteCount;
+                cantidadGanadores = 1;
+            } else if (proposals[i].voteCount == maxVotos && maxVotos > 0) {
+                maxVotos = proposals[i].voteCount;
+                cantidadGanadores++;
+            }
+        }
+
+        if (maxVotos == 0) {
+            return new uint[](0);
+        }
+        //ahora que sabemos la cantidad de ganadores creamos el arreglo con la longitud especifica de ganadores
+        winningProposal_ = new uint[](cantidadGanadores);
+
+        uint proxIndice = 0;
+        for (uint i = 0; i < proposals.length; i++) {
+            if (proposals[i].voteCount == maxVotos) {
+                winningProposal_[proxIndice] = i;
+                proxIndice++;
+            }
+        }
+    }
 
     // Devuelve un array con los nombres de las
     // propuestas ganadoras.
@@ -166,5 +210,24 @@ contract Ballot {
     // Si no hay votos, devuelve un array de longitud 0
     // Si hay un empate en el primer puesto, la longitud
     // del array es la cantidad de propuestas que empatan
-    function winners() public view returns (bytes32[] memory winners_) {}
+    function winners() public view returns (bytes32[] memory winners_) {
+        require(isEnded, "Voting has not ended yet.");
+
+        uint[] memory g = new uint[](winningProposals().length);
+        g = winningProposals();
+        //g va a tener la direcciones de los ganadores
+
+        winners_ = new bytes32[](g.length);
+
+        if(g.length == 0){
+         return new bytes32[](0);   
+        }
+
+        uint indiceWinner = 0;
+        for(uint i = 0; i < g.length; i++){
+            indiceWinner = g[i];
+            winners_[i] = proposals[indiceWinner].name;
+        }
+
+    }
 }
