@@ -13,13 +13,13 @@ interface ITaskRegistry {
 
 /// @title Tarea individual del sistema
 contract Task {
-
-    event TaskAssigned(address reporter, address assignee, uint256 timestamp);
-    event TaskStarted(address assignee, uint256 timestamp);
-    event TaskCompleted(address assignee, uint256 timestamp);
-
-
-
+    event TaskAssigned(
+        address indexed reporter,
+        address indexed assignee,
+        uint256 timestamp
+    );
+    event TaskStarted(address indexed assignee, uint256 timestamp);
+    event TaskCompleted(address indexed assignee, uint256 timestamp);
 
     string public description_;
 
@@ -45,30 +45,27 @@ contract Task {
     modifier onlyCreator() {
         require(
             msg.sender == creator_,
-            unicode"Solo el reporter puede realizar esta acción"
+            unicode"Solo el reporter puede realizar esta accion"
         );
         _;
     }
-    
+
     modifier onlyWorker() {
         require(
             msg.sender == worker_,
-            unicode"Solo el assignee puede realizar esta acción"
+            unicode"Solo el assignee puede realizar esta accion"
         );
         _;
     }
     modifier onlyIfNotStarted() {
-        require(
-            !started(),
-            unicode"La tarea ya ha comenzado"
-        );
+        require(!started(), unicode"La tarea ya ha comenzado");
         _;
     }
 
     modifier onlyInProgress() {
         require(
             started() && !completed(),
-            unicode"La tarea no está en progreso"
+            unicode"La tarea no esta en progreso"
         );
         _;
     }
@@ -127,7 +124,6 @@ contract Task {
         completedAt_ = block.timestamp;
         registry.taskCompleted();
         emit TaskCompleted(msg.sender, completedAt_);
-
     }
 
     function assignedAt() public view returns (uint256) {

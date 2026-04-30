@@ -76,11 +76,15 @@ function parseArgs(argv) {
   }
 
   if (!args.state || !VALID_STATES.has(args.state)) {
-    printUsageAndExit("Argument '--state' must be one of: pending, in-progress, done");
+    printUsageAndExit(
+      "Argument '--state' must be one of: pending, in-progress, done",
+    );
   }
 
   if (!args.timestamps || !VALID_TIMESTAMP_MODES.has(args.timestamps)) {
-    printUsageAndExit("Argument '--timestamps' must be one of: contract, events");
+    printUsageAndExit(
+      "Argument '--timestamps' must be one of: contract, events",
+    );
   }
 
   if (!ethers.isAddress(args.board)) {
@@ -125,16 +129,103 @@ async function listTasksByAssignee({
   state,
   timestampSource,
 }) {
-  // TODO (estudiante): implementar validaciones de entrada.
-  void taskBoardContract;
-  void taskContractFactory;
-  void assignee;
-  void state;
-  void timestampSource;
-
   // TODO (estudiante): implementar consulta por estado, armado de contratos Task
   // y resolucion de timestamps por contrato o por eventos.
-  throw new Error("listTasksByAssignee() no implementada");
+  // 1. OBTENER LAS DIRECCIONES
+  let taskAddresses = [];
+  if (state === "pending") {
+    taskAddresses = await taskBoardContract.todoByAssignee(assignee);
+  } else if (state === "in-progress") {
+    taskAddresses = await taskBoardContract.inProgressByAssignee(assignee);
+  } else if (state === "done") {
+    taskAddresses = await taskBoardContract.doneByAssignee(assignee);
+  }
+
+  // Extraemos el provider para poder buscar la información de los bloques
+  const provider =
+    taskBoardContract.runner?.provider || taskBoardContract.provider;
+
+  // 2. PROCESAR CADA TAREA
+  const results = [];
+
+  for (const taskAddress of taskAddresses) {
+    const taskContract = taskContractFactory(taskAddress);
+    const description = await taskContract.description();
+
+    let timestamps = {};
+
+    // =================================================================
+    // ESTRATEGIA A: Leer el tiempo directo desde el contrato
+    // =================================================================
+    if (timestampSource === "contract") {
+      const assignedAt = await taskContract.assignedAt();
+      const startedAt = await taskContract.startedAt();
+      const completedAt = await taskContract.completedAt();
+
+      if (assignedAt > 0n || assignedAt > 0) {
+        timestamps.assignedAt = new Date(
+          Number(assignedAt) * 1000,
+        ).toISOString();
+      }
+
+      if (state === "in-progress" || state === "done") {
+        if (startedAt > 0n || startedAt > 0) {
+          timestamps.startedAt = new Date(
+            Number(startedAt) * 1000,
+          ).toISOString();
+        }
+      }
+
+      if (state === "done") {
+        if (completedAt > 0n || completedAt > 0) {
+          timestamps.completedAt = new Date(
+            Number(completedAt) * 1000,
+          ).toISOString();
+        }
+      }
+    }
+    // =================================================================
+    // ESTRATEGIA B: Leer el tiempo desde los Bloques de los Eventos
+    // =================================================================
+    else if (timestampSource === "events") {
+      const assignedFilter = taskContract.filters.TaskAssigned(null, assignee);
+      const startedFilter = taskContract.filters.TaskStarted(assignee);
+      const completedFilter = taskContract.filters.TaskCompleted(assignee);
+
+      const assignedEvents = await taskContract.queryFilter(assignedFilter);
+      const startedEvents = await taskContract.queryFilter(startedFilter);
+      const completedEvents = await taskContract.queryFilter(completedFilter);
+
+      // Función que toma el evento, lee su bloque y extrae el timestamp real
+      const getBlockTimestamp = async (events) => {
+        if (!events || events.length === 0) return null;
+        const ev = events[0];
+        if (ev.blockNumber) {
+          const block = await provider.getBlock(ev.blockNumber);
+          return block ? Number(block.timestamp) : null;
+        }
+        return null;
+      };
+
+      const tsA = await getBlockTimestamp(assignedEvents);
+      if (tsA > 0) timestamps.assignedAt = new Date(tsA * 1000).toISOString();
+
+      if (state === "in-progress" || state === "done") {
+        const tsS = await getBlockTimestamp(startedEvents);
+        if (tsS > 0) timestamps.startedAt = new Date(tsS * 1000).toISOString();
+      }
+
+      if (state === "done") {
+        const tsC = await getBlockTimestamp(completedEvents);
+        if (tsC > 0)
+          timestamps.completedAt = new Date(tsC * 1000).toISOString();
+      }
+    }
+
+    results.push({ taskAddress, description, timestamps });
+  }
+
+  return results;
 }
 
 // Punto de entrada CLI: parsea argumentos, arma contratos/factorías
@@ -144,16 +235,25 @@ async function main() {
   const args = parseArgs(process.argv.slice(2));
 
   // Carga el artefacto (ABI + metadata) del contrato TaskBoard.
-  const taskBoardArtifact = loadArtifactJson(path.join("artifacts", "contracts", "TaskBoard.sol", "TaskBoard.json"));
+  const taskBoardArtifact = loadArtifactJson(
+    path.join("artifacts", "contracts", "TaskBoard.sol", "TaskBoard.json"),
+  );
   // Carga el artefacto (ABI + metadata) del contrato Task.
-  const taskArtifact = loadArtifactJson(path.join("artifacts", "contracts", "Task.sol", "Task.json"));
+  const taskArtifact = loadArtifactJson(
+    path.join("artifacts", "contracts", "Task.sol", "Task.json"),
+  );
 
   // Crea un provider JSON-RPC usando la URI indicada (o la default).
   const provider = new ethers.JsonRpcProvider(args.rpc);
   // Construye la instancia de TaskBoard usando direccion + ABI + provider.
-  const taskBoardContract = new ethers.Contract(args.board, taskBoardArtifact.abi, provider);
+  const taskBoardContract = new ethers.Contract(
+    args.board,
+    taskBoardArtifact.abi,
+    provider,
+  );
   // Define una factoria para construir contratos Task por direccion.
-  const taskContractFactory = (taskAddress) => new ethers.Contract(taskAddress, taskArtifact.abi, provider);
+  const taskContractFactory = (taskAddress) =>
+    new ethers.Contract(taskAddress, taskArtifact.abi, provider);
 
   // Ejecuta la consulta principal y obtiene las tareas filtradas.
   const tasks = await listTasksByAssignee({
@@ -198,6 +298,4 @@ if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
   });
 }
 
-export {
-  listTasksByAssignee,
-};
+export { listTasksByAssignee };
