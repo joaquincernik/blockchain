@@ -31,13 +31,13 @@ contract TaskBoard is ITaskRegistry {
     //eventos
     event TaskCreated(address taskAddress, address reporter, string description);
     event TaskMovedToInProgress(address taskAddress, uint256 index);
-    event TaskMovedToInDone(address taskAddress, uint256 index);
+    event TaskMovedToDone(address taskAddress, uint256 index);
     
 
     function createTask(
         string memory description
     ) public returns (address taskAddress) {
-        taskAddress = address((new Task)(description, msg.sender));
+        taskAddress = address(new Task(description, msg.sender));
         info[taskAddress] = TaskInfo(
             Status.ToDo,
             toDoList.length,
@@ -54,7 +54,7 @@ contract TaskBoard is ITaskRegistry {
     }
     function inProgress(uint index) public view returns (address taskAddress) {
         //Devuelve el contrato que está en la posición index de la lista de tareas en progreso (InProgress).
-        return toDoList[index];
+        return inProgressList[index];
     }
     function done(uint index) public view returns (address taskAddress) {
         //Devuelve el contrato que está en la posición index de la lista de tareas en progreso (InProgress).
@@ -141,7 +141,7 @@ contract TaskBoard is ITaskRegistry {
         deleteEntry(info[task].index, toDoList);
         info[task].index = inProgressList.length;
         inProgressList.push(task);
-        emit TaskMovedToInProgress(task, inProgressList.length);
+        emit TaskMovedToInProgress(task, info[task].index);
     }
 
     // Registra que una tarea pasó a estado Done.
@@ -160,7 +160,7 @@ contract TaskBoard is ITaskRegistry {
         deleteEntry(info[task].index, inProgressList);
         info[task].index = doneList.length;
         doneList.push(task);
-        emit TaskMovedToInDone(task, doneList.length);
+        emit TaskMovedToDone(task, info[task].index);
     }
 
     function deleteEntry(uint index, address[] storage array) private {
