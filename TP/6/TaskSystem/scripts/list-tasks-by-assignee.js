@@ -162,6 +162,7 @@ async function listTasksByAssignee({
       const startedAt = await taskContract.startedAt();
       const completedAt = await taskContract.completedAt();
 
+      //solo se formatean los timestmaps si no son 0
       if (assignedAt > 0n || assignedAt > 0) {
         timestamps.assignedAt = new Date(
           Number(assignedAt) * 1000,

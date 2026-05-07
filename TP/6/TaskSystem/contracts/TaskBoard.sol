@@ -24,10 +24,10 @@ contract TaskBoard is ITaskRegistry {
     address[] public inProgressList;
     address[] public doneList;
 
-    //mapping(address => address[]) public toDoBy;
+    /* mapping(address => address[]) public toDoBy;
     mapping(address => address[]) public inProgressBy;
     mapping(address => address[]) public doneBy;
-
+*/
     //eventos
     event TaskCreated(
         address indexed taskAddress,
@@ -48,7 +48,7 @@ contract TaskBoard is ITaskRegistry {
             msg.sender
         );
         toDoList.push(taskAddress);
-        //createdBy[msg.sender].push(ballot);
+
         emit TaskCreated(taskAddress, msg.sender, description);
     }
     function todo(uint index) public view returns (address taskAddress) {
@@ -105,6 +105,7 @@ contract TaskBoard is ITaskRegistry {
                 currentIndex++;
             }
         }
+
         return result;
     }
 
@@ -216,7 +217,12 @@ contract TaskBoard is ITaskRegistry {
     //  * La agrega al arreglo `inProgress`.
     //  * Emite `TaskMovedToInProgress`.
 
-    function taskStarted() public taskNotCompleted taskNotInProgress taskRegistered {
+    function taskStarted()
+        public
+        taskNotCompleted
+        taskNotInProgress
+        taskRegistered
+    {
         address task = msg.sender;
         tasks[task].status = Status.InProgress;
         deleteEntry(tasks[task].index, toDoList);
