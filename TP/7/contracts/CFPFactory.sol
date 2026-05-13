@@ -8,33 +8,71 @@ contract CFPFactory {
     event CFPCreated(address creator, bytes32 callId, CFP cfp);
 
     // Estructura que representa un llamado
+    enum AccountStatus {
+        None,
+        Pending,
+        Authorized
+    }
     struct CallForProposals {
         address creator;
         CFP cfp;
     }
 
-    // ------ variables
-    mapping(bytes32 => CallForProposals) public cfpMapping;
+    struct AccountInfo {
+        AccountStatus status;
+        uint pendingIndex;
+    }
 
+    // ------
+    mapping(bytes32 => CallForProposals) public cfpMapping;
+    mapping(address => AccountInfo) public accountMapping;
     mapping(address => bytes32[]) public createdByMapping;
 
     address[] public creatorsList;
-
-    address[] public registred;
-    address[] public pending;
+    address[] public pendingList;
 
     address owner_;
     // -----------------
 
-     // ----- MODIFIERS -------
+    // ----- MODIFIERS -------
 
     modifier callNotCreated(bytes32 callId) {
-        require(cfpMapping[callId].creator == address(0), "El llamado ya existe");
+        require(
+            cfpMapping[callId].creator == address(0),
+            "El llamado ya existe"
+        );
         _;
     }
 
-   
+    modifier accountAuthorized(address sender) {
+        require(
+            accountMapping[sender].status == AccountStatus.Authorized,
+            "No autorizado"
+        );
+        _;
+    }
+
+    modifier accountNotRegistered(address sender) {
+        require(
+            accountMapping[sender].status == AccountStatus.None,
+            "Ya se ha registrado"
+        );
+        _;
+    }
+
+    modifier onlyFactoryCreator() {
+        require(
+            msg.sender == owner_,
+            "Solo el creador puede hacer esta llamada"
+        );
+        _;
+    }
+
     //--------------------------
+
+    constructor() {
+        owner_ = msg.sender;
+    }
 
     // Dirección del dueño de la factoría
     function owner() public view returns (address) {
@@ -57,12 +95,24 @@ contract CFPFactory {
      *  Si ya existe un llamado con ese identificador, revierte con el mensaje de error "El llamado ya existe"
      *  Si el emisor no está autorizado a crear llamados, revierte con el mensaje "No autorizado"
      */
-    function create(bytes32 callId, uint256 timestamp) callNotCreated(callId) public returns (CFP) {
+    function create(
+        bytes32 callId,
+        uint256 timestamp
+    )
+        public
+        accountAuthorized(msg.sender)
+        callNotCreated(callId)
+        returns (CFP)
+    {
         CFP newCFP = CFP((new CFP)(callId, timestamp));
-        creatorsList.push(msg.sender); // sender a la lista de creadores
+
+        cfpMapping[callId] = CallForProposals(msg.sender, newCFP);
+
+        if (createdByMapping[msg.sender].length == 0) {
+            creatorsList.push(msg.sender); // sender a la lista de creadores
+        }
         createdByMapping[msg.sender].push(callId); // id del contrato creado a la lista de contratos creados por el sender
 
-        
         return newCFP;
     }
 
@@ -75,64 +125,146 @@ contract CFPFactory {
         bytes32 callId,
         uint timestamp,
         address creator
-    ) public returns (CFP) {}
+    )
+        public
+        onlyFactoryCreator
+        accountAuthorized(creator)
+        callNotCreated(callId)
+        returns (CFP)
+    {
+        CFP newCFP = CFP((new CFP)(callId, timestamp));
+
+        if (createdByMapping[creator].length == 0) {
+            creatorsList.push(creator); // sender a la lista de creadores
+        }
+        createdByMapping[creator].push(callId); // id del contrato creado a la lista de contratos creados por el sender
+
+        cfpMapping[callId] = CallForProposals(creator, newCFP);
+
+        return newCFP;
+    }
 
     // Devuelve la cantidad de cuentas que han creado llamados.
-    function creatorsCount() public view returns (uint256) {}
+    function creatorsCount() public view returns (uint256) {
+        return creatorsList.length;
+    }
 
     /// Devuelve el identificador del llamado que está en la posición `index` de la lista de llamados creados por `creator`
     function createdBy(
         address creator,
         uint256 index
-    ) public view returns (bytes32) {}
+    ) public view returns (bytes32) {
+        return createdByMapping[creator][index];
+        // lo mismo a decir
+        //array = createdByMapping[creator];
+        // callId = array[index] -> call id de la posicion index del arreglo creado por creator
+    }
 
     // Devuelve la cantidad de llamados creados por `creator`
-    function createdByCount(address creator) public view returns (uint256) {}
+    function createdByCount(address creator) public view returns (uint256) {
+        return createdByMapping[creator].length;
+    }
 
     /** Permite a un usuario registrar una propuesta, para un llamado con identificador `callId`.
      *  Si el llamado no existe, revierte con el mensaje  "El llamado no existe".
      *  Registra la propuesta en el llamado asociado con `callId` y pasa como creador la dirección del emisor del mensaje.
      */
-    function registerProposal(bytes32 callId, bytes32 proposal) public {}
+    function registerProposal(bytes32 callId, bytes32 proposal) public {
+        require(
+            address(cfpMapping[callId].cfp) != address(0),
+            "El llamado no existe"
+        );
+        cfpMapping[callId].cfp.registerProposalFor(proposal, msg.sender);
+    }
 
     /** Permite que una cuenta se registre para poder crear llamados.
      *  El registro queda en estado pendiente hasta que el dueño de la factoría lo autorice.
      *  Si ya se ha registrado, revierte con el mensaje "Ya se ha registrado"
      */
-    function register() public {}
+    function register() public accountNotRegistered(msg.sender) {
+        pendingList.push(msg.sender);
+        accountMapping[msg.sender].status = AccountStatus.Pending;
+        accountMapping[msg.sender].pendingIndex = pendingList.length;
+    }
 
     /** Autoriza a una cuenta a crear llamados.
      *  Sólo puede ser ejecutada por el dueño de la factoría.
      *  En caso contrario revierte con el mensaje "Solo el creador puede hacer esta llamada".
      *  Si la cuenta se ha registrado y está pendiente, la quita de la lista de pendientes.
      */
-    function authorize(address creator) public {}
+    function authorize(address creator) public onlyFactoryCreator {
+        if (accountMapping[creator].status == AccountStatus.Pending) {
+            deleteEntry(accountMapping[creator].pendingIndex, pendingList);
+        }
+        accountMapping[creator].status = AccountStatus.Authorized;
+    }
 
     /** Quita la autorización de una cuenta para crear llamados.
      *  Sólo puede ser ejecutada por el dueño de la factoría.
      *  En caso contrario revierte con el mensaje "Solo el creador puede hacer esta llamada".
      *  Si la cuenta se ha registrado y está pendiente, la quita de la lista de pendientes.
      */
-    function unauthorize(address creator) public {}
+    function unauthorize(address creator) public onlyFactoryCreator {
+        if (accountMapping[creator].status == AccountStatus.Pending) {
+            deleteEntry(accountMapping[creator].pendingIndex, pendingList);
+        }
+        accountMapping[creator].status = AccountStatus.None;
+    }
 
     // Devuelve la lista de todas las registraciones pendientes.
     // Sólo puede ser ejecutada por el dueño de la factoría
     // En caso contrario revierte con el mensaje "Solo el creador puede hacer esta llamada".
-    function getAllPending() public view returns (address[] memory) {}
+    function getAllPending()
+        public
+        view
+        onlyFactoryCreator
+        returns (address[] memory)
+    {
+        return pendingList;
+    }
 
     // Devuelve la registración pendiente con índice `index`
     // Sólo puede ser ejecutada por el dueño de la factoría
     // En caso contrario revierte con el mensaje "Solo el creador puede hacer esta llamada".
-    function getPending(uint256 index) public view returns (address) {}
+    function getPending(
+        uint256 index
+    ) public view onlyFactoryCreator returns (address) {
+        return pendingList[index];
+    }
 
     // Devuelve la cantidad de registraciones pendientes.
     // Sólo puede ser ejecutada por el dueño de la factoría
     // En caso contrario revierte con el mensaje "Solo el creador puede hacer esta llamada".
-    function pendingCount() public view returns (uint256) {}
+    function pendingCount() public view onlyFactoryCreator returns (uint256) {
+        return pendingList.length;
+    }
 
     // Devuelve verdadero si una cuenta se ha registrado, tanto si su estado es pendiente como si ya se la ha autorizado.
-    function isRegistered(address account) public view returns (bool) {}
+    function isRegistered(address account) public view returns (bool) {
+        if (accountMapping[account].status == AccountStatus.None) {
+            return false;
+        } else {
+            return true;
+        }
+    }
 
     // Devuelve verdadero si una cuenta está autorizada a crear llamados.
-    function isAuthorized(address account) public view returns (bool) {}
+    function isAuthorized(address account) public view returns (bool) {
+        if (accountMapping[account].status == AccountStatus.Authorized) {
+            return true;
+        } else {
+            return false;
+        }
+    }
+
+    function deleteEntry(uint index, address[] storage array) private {
+        uint last = array.length - 1;
+
+        if (index < last) {
+            //si no esta en el ultimo lugar hago esto
+            array[index] = array[last]; //remplazo el que se va a ir por el ultimo
+            accountMapping[array[index]].pendingIndex = index;
+        }
+        array.pop();
+    }
 }

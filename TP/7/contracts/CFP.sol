@@ -54,7 +54,7 @@ contract CFP {
     // ----- MODIFIERS -------
 
     modifier beforeClosingTime() {
-        require(block.timestamp > closingTime_, "Convocatoria cerrada");
+        require(closingTime_ > block.timestamp, "Convocatoria cerrada");
         _;
     }
 
@@ -82,7 +82,7 @@ contract CFP {
      */
     constructor(bytes32 _callId, uint256 _closingTime) {
         require(
-            block.timestamp > _closingTime,
+            _closingTime > block.timestamp,
             "El cierre de la convocatoria no puede estar en el pasado"
         );
 
