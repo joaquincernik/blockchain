@@ -3,7 +3,8 @@ import path from "path";
 import fs from "fs";
 import dotenv from "dotenv";
 import { fileURLToPath } from "url";
-import { ethers } from "ethers";
+import { ethers, NonceManager } from "ethers";
+
 dotenv.config();
 
 const app = express();
@@ -33,13 +34,13 @@ const provider = new ethers.JsonRpcProvider(urlNodo); //conectamos al nodo de ha
 
 // creamos la billetera del owner con la mnemonic
 const wallet = ethers.Wallet.fromPhrase(process.env.MNEMONIC_PHRASE, provider);
+const signer = new NonceManager(wallet); // me tiraba error de nonce
 
 const factoryContract = new ethers.Contract(
   addressContract,
   factoryABI,
-  wallet,
+  signer,
 );
-
 
 // -----------------MIDDLEWARESS ---------------
 const validateAddress = (req, res, next) => {
@@ -47,7 +48,7 @@ const validateAddress = (req, res, next) => {
   if (!ethers.isAddress(address)) {
     return res.status(400).json({
       id: "INVALID_ADDRESS",
-      message: "Dirección incorrecta o inválida",
+      message: "Dirección inválida",
     });
   }
   next(); // Si está todo bien, pasa al siguiente bloque
@@ -85,6 +86,23 @@ const validateProposalFormat = (req, res, next) => {
   next(); // Si está todo bien, pasa al siguiente bloque
 };
 
+const validatePresenceCreate = (req, res, next) => {
+  if (!req.body)
+    return res
+      .status(400)
+      .json({ id: "MISSING_FIELD", message: "Campo requerido ausente" });
+  if (
+    req.body.callId == undefined ||
+    req.body.closingTime == undefined ||
+    req.body.signature == undefined
+  )
+    return res
+      .status(400)
+      .json({ id: "MISSING_FIELD", message: "Campo requerido ausente" });
+
+  next(); // Si está todo bien, pasa al siguiente bloque
+};
+
 const validateIsoDate = (req, res, next) => {
   //check del closingTIme
   if (!isIsoDate(req.body.closingTime))
@@ -96,29 +114,48 @@ const validateIsoDate = (req, res, next) => {
   next(); // Si está todo bien, pasa al siguiente bloque
 };
 
+const validatePresenceRegister = (req, res, next) => {
+  if (!req.body)
+    return res
+      .status(400)
+      .json({ id: "MISSING_FIELD", message: "Campo requerido ausente" });
 
+  if (req.body.address == undefined || req.body.signature == undefined)
+    return res
+      .status(400)
+      .json({ id: "MISSING_FIELD", message: "Campo requerido ausente" });
+
+  next(); // Si está todo bien, pasa al siguiente bloque
+};
+
+const validatePresenceRegisterProposal = (req, res, next) => {
+  // check de que esten los datos
+  if (!req.body)
+    return res
+      .status(400)
+      .json({ id: "MISSING_FIELD", message: "Campo requerido ausente" });
+
+  if (req.body.callId == undefined || req.body.proposal == undefined)
+    return res
+      .status(400)
+      .json({ id: "MISSING_FIELD", message: "Campo requerido ausente" });
+
+  next(); // Si está todo bien, pasa al siguiente bloque
+};
 //-------------------------
 
 // Rutas
 app.post(
   "/create",
+  validatePresenceCreate,
+  validateHeader,
   validateAddress,
   validateCallId,
-  validateHeader,
   validateIsoDate,
   async (req, res) => {
     const { callId, closingTime, signature } = req.body;
     //check de que esten los campos
-    if (
-      callId == undefined ||
-      closingTime == undefined ||
-      signature == undefined
-    )
-      return res
-        .status(400)
-        .json({ id: "MISSING_FIELD", message: "Campo requerido ausente" });
-
-    console.log(req.body);
+    // // console.log(req.body);
 
     const unixTimestamp = Math.floor(new Date(closingTime).getTime() / 1000);
     const nowTimestamp = Math.floor(Date.now() / 1000);
@@ -129,18 +166,25 @@ app.post(
         message: "El tiempo de cierre debe estar en el futuro",
       });
     }
-    // console.log(unixTimestamp);
+    // // console.log(unixTimestamp);
 
     const payloadHex = ethers.solidityPacked(
       ["address", "bytes32", "uint256"],
       [addressContract, callId, unixTimestamp],
     ); //aca concateno todo
     const messageBytes = ethers.getBytes(payloadHex);
+    let msgSignerAddress;
     try {
-      const msgSignerAddress = ethers.verifyMessage(messageBytes, signature); //aca descubro quien firmo ese message
-
-      console.log(`Firma verificada. Creador asignado: ${msgSignerAddress}`);
-
+      msgSignerAddress = ethers.verifyMessage(messageBytes, signature); //aca descubro quien firmo ese message
+      // console.log(`Firma verificada. Creador asignado: ${msgSignerAddress}`);
+    } catch (e) {
+      // console.error(e);
+      return res.status(400).json({
+        id: "INVALID_SIGNATURE",
+        message: "Firma inválida",
+      });
+    }
+    try {
       const tx = await factoryContract.createFor(
         callId,
         unixTimestamp,
@@ -154,51 +198,102 @@ app.post(
         owner: msgSignerAddress,
         transactionHash: receipt.hash,
       });
-    } catch (e) {
-      console.log(e);
+    } catch (error) {
+      // console.error(error);
 
-      return res
-        .status(400)
-        .json({ id: "INVALID_SIGNATURE", message: "Firma inválida" });
+      // 403, LLAMADO YA EXISTE
+      if (
+        error.code === "CALL_EXCEPTION" &&
+        error.reason === "El llamado ya existe"
+      ) {
+        return res.status(403).json({
+          id: "ALREADY_CREATED",
+          message: "El llamado ya existe",
+        });
+      }
+
+      //403 UNAOUTHARIZED
+      if (error.code === "CALL_EXCEPTION" && error.reason === "No autorizado") {
+        return res.status(403).json({
+          id: "UNAUTHORIZED",
+          message: "El llamado ya existe",
+        });
+      }
+
+      return res.status(500).json({
+        id: "INTERNAL_ERROR",
+        message: "Error interno",
+      });
     }
   },
 );
 
-app.post("/register", validateHeader, validateAddress, async (req, res) => {
-  const { address, signature } = req.body;
-  // check de que esten los datos
-  if (address == undefined || signature == undefined)
-    return res
-      .status(400)
-      .json({ id: "MISSING_FIELD", message: "Campo requerido ausente" });
+app.post(
+  "/register",
+  validatePresenceRegister,
+  validateHeader,
+  validateAddress,
+  async (req, res) => {
+    const { address, signature } = req.body;
 
-  //este mensaje tiene solo el address del pibe, no hace falta hacer tanto bochinche
-  const messageBytes = ethers.getBytes(address);
-  try {
-    const msgSignerAddress = ethers.verifyMessage(messageBytes, signature); //aca descubro quien firmo ese message
-    const tx = await factoryContract.authorize(msgSignerAddress);
-    const receipt = await tx.wait();
-    res.status(200).json({
-      id: "OK",
-      message: "OK",
-    });
-  } catch (e) {
-    console.log(e);
-  }
-});
+    //este mensaje tiene solo el address del pibe, no hace falta hacer tanto bochinche
+    const messageBytes = ethers.getBytes(addressContract);
+    let msgSignerAddress;
+    try {
+      msgSignerAddress = ethers.verifyMessage(messageBytes, signature); //aca descubro quien firmo ese message
+    } catch (e) {
+       console.error(e);
+      return res.status(400).json({
+        id: "INVALID_SIGNATURE",
+        message: "Firma inválida",
+      });
+    }
+    // el que firmo sea la misma address de el que esta pidiendo ser authorized
+    if (msgSignerAddress.toLowerCase() !== address.toLowerCase()) {
+      return res.status(400).json({
+        id: "INVALID_SIGNATURE",
+        message: "Firma inválida",
+      });
+    }
+    try {
+      if (await factoryContract.isAuthorized(msgSignerAddress))
+        return res.status(403).json({
+          id: "ALREADY_AUTHORIZED",
+          message: "Ya está autorizado",
+        });
+      const tx = await factoryContract.authorize(msgSignerAddress);
+      const receipt = await tx.wait();
+      res.status(200).json({
+        id: "OK",
+        message: "OK",
+      });
+    } catch (error) {
+      //// console.error(error);
+      //403 YA AUTHORIZED
+      if (error.code === "CALL_EXCEPTION" && error.reason === "No autorizado") {
+        return res.status(403).json({
+          id: "UNAUTHORIZED",
+          message: "El llamado ya existe",
+        });
+      }
+      console.error(error);
+      
+      return res.status(500).json({
+        id: "INTERNAL_ERROR",
+        message: "Error interno",
+      });
+    }
+  },
+);
 
 app.post(
   "/register-proposal",
+  validatePresenceRegisterProposal,
   validateHeader,
   validateCallId,
   validateProposalFormat,
   async (req, res) => {
     const { callId, proposal } = req.body;
-    // check de que esten los datos
-    if (callId == undefined || proposal == undefined)
-      return res
-        .status(400)
-        .json({ id: "MISSING_FIELD", message: "Campo requerido ausente" });
 
     try {
       const tx = await factoryContract.registerProposal(callId, proposal);
@@ -207,8 +302,33 @@ app.post(
         id: "OK",
         message: "OK",
       });
-    } catch (e) {
-      console.log(e);
+    } catch (error) {
+      // // console.error(error);
+      //403 CALL NOT FOUNF
+      if (
+        error.code === "CALL_EXCEPTION" &&
+        error.reason === "El llamado no existe"
+      ) {
+        return res.status(404).json({
+          id: "CALLID_NOT_FOUND",
+          message: "El llamado no existe",
+        });
+      }
+
+      // PROPOSAL YA REGISTRADA
+      if (
+        error.code === "CALL_EXCEPTION" &&
+        error.reason === "La propuesta ya ha sido registrada"
+      ) {
+        return res.status(403).json({
+          id: "ALREADY_REGISTERED",
+          message: "La propuesta ya ha sido registrada",
+        });
+      }
+      return res.status(500).json({
+        id: "INTERNAL_ERROR",
+        message: "Error interno",
+      });
     }
   },
 );
@@ -219,7 +339,7 @@ app.get("/authorized/:address", async (req, res) => {
   if (!ethers.isAddress(address)) {
     return res.status(400).json({
       id: "INVALID_ADDRESS",
-      message: "Dirección incorrecta o inválida",
+      message: "Dirección inválida",
     });
   }
 
@@ -229,7 +349,7 @@ app.get("/authorized/:address", async (req, res) => {
       authorized: tx,
     });
   } catch (e) {
-    console.log(e);
+     console.error(e);
   }
 });
 
@@ -248,8 +368,17 @@ app.get("/calls/:call_id", async (req, res) => {
       creator: tx.creator,
       cfp: tx.cfp,
     });
-  } catch (e) {
-    console.log(e);
+  } catch (error) {
+    // console.error(error);
+    if (
+      error.code === "CALL_EXCEPTION" &&
+      error.reason === "El llamado no existe"
+    ) {
+      return res.status(404).json({
+        id: "CALLID_NOT_FOUND",
+        message: "El llamado no existe",
+      });
+    }
   }
 });
 
@@ -276,8 +405,17 @@ app.get("/closing_time/:call_id", async (req, res) => {
     res.status(200).json({
       closingTime: isoDateString,
     });
-  } catch (e) {
-    console.log(e);
+  } catch (error) {
+    // console.error(error);
+    if (
+      error.code === "CALL_EXCEPTION" &&
+      error.reason === "El llamado no existe"
+    ) {
+      return res.status(404).json({
+        id: "CALLID_NOT_FOUND",
+        message: "El llamado no existe",
+      });
+    }
   }
 });
 
@@ -295,7 +433,7 @@ app.get("/contract-owner", async (req, res) => {
       address: ownerAddress,
     });
   } catch (error) {
-    console.error("Error obteniendo contract-owner:", error);
+    // console.error("Error obteniendo contract-owner:", error);
     return res.status(500).json({
       id: "INTERNAL_ERROR",
       message: "Error interno del servidor",
@@ -319,8 +457,26 @@ app.get("/proposal-data/:call_id/:proposal", async (req, res) => {
       message: "Formato de propuesta incorrecto",
     });
 
+  let cfp;
   try {
-    const cfp = await factoryContract.calls(callId);
+    cfp = await factoryContract.calls(callId);
+    if (cfp.cfp.creator() == address(0))
+      return res.status(404).json({
+        id: "PROPOSAL_NOT_FOUND",
+        message: "La propuesta no existe",
+      });
+  } catch (error) {
+    if (
+      error.code === "CALL_EXCEPTION" &&
+      error.reason === "El llamado no existe"
+    ) {
+      return res.status(404).json({
+        id: "CALLID_NOT_FOUND",
+        message: "El llamado no existe",
+      });
+    }
+  }
+  try {
     const cfpContract = new ethers.Contract(
       cfp.cfp, // Dirección real del contrato CFP de este llamado
       cfpABI, // El ABI de tu archivo CFP.sol
@@ -338,12 +494,12 @@ app.get("/proposal-data/:call_id/:proposal", async (req, res) => {
       timestamp: isoDateString,
     });
   } catch (e) {
-    console.log(e);
+     console.error(e);
   }
 });
 
 app.listen(PORT, () => {
-  console.log(`Servidor ejecutándose en http://localhost:${PORT}`);
+   console.log(`Servidor ejecutándose en http://localhost:${PORT}`);
 });
 
 function isIsoDate(str) {
@@ -353,4 +509,3 @@ function isIsoDate(str) {
   const date = new Date(str);
   return !isNaN(date.getTime()) && date.toISOString() === str; //verifica que la fecha este bien
 }
-
