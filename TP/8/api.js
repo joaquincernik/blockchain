@@ -14,11 +14,15 @@ const addressContract = process.env.CONTRACT_ADDRESS; //address
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const abiPath = path.join(__dirname, process.env.CONTRACT_ABI);
-
+const abiCfpPath = path.join(__dirname, process.env.CONTRACT_ABI_CFP);
 //leemos el archivo JSON
 const artifactRaw = fs.readFileSync(abiPath, "utf8"); // Lee el archivo como texto
 const artifactJson = JSON.parse(artifactRaw); // Lo transforma en un objeto JS
 const factoryABI = artifactJson.abi; // abi
+
+const artifactRawCfp = fs.readFileSync(abiCfpPath, "utf8"); // Lee el archivo como texto
+const artifactJsonCfp = JSON.parse(artifactRawCfp); // Lo transforma en un objeto JS
+const cfpABI = artifactJsonCfp.abi; // abi
 
 app.use(express.json());
 //app.use(express.urlencoded({ extended: true }));
@@ -35,6 +39,65 @@ const factoryContract = new ethers.Contract(
   factoryABI,
   wallet,
 );
+
+
+// -----------------MIDDLEWARESS ---------------
+const validateAddress = (req, res, next) => {
+  const address = req.body.address;
+  if (!ethers.isAddress(address)) {
+    return res.status(400).json({
+      id: "INVALID_ADDRESS",
+      message: "Dirección incorrecta o inválida",
+    });
+  }
+  next(); // Si está todo bien, pasa al siguiente bloque
+};
+
+const validateHeader = (req, res, next) => {
+  //check de la cabecera
+  if (!req.is("application/json"))
+    return res
+      .status(400)
+      .json({ id: "INVALID_MIMETYPE", message: "Tipo MIME inválido" });
+
+  next(); // Si está todo bien, pasa al siguiente bloque
+};
+
+const validateCallId = (req, res, next) => {
+  //check del callId
+  if (!ethers.isHexString(req.body.callId, 32))
+    return res.status(400).json({
+      id: "INVALID_CALLID",
+      message: "Identificador de llamado incorrecto",
+    });
+
+  next(); // Si está todo bien, pasa al siguiente bloque
+};
+
+const validateProposalFormat = (req, res, next) => {
+  //check del callId
+  if (!ethers.isHexString(req.body.proposal, 32))
+    return res.status(400).json({
+      id: "INVALID_PROPOSAL",
+      message: "Formato de propuesta incorrecto",
+    });
+
+  next(); // Si está todo bien, pasa al siguiente bloque
+};
+
+const validateIsoDate = (req, res, next) => {
+  //check del closingTIme
+  if (!isIsoDate(req.body.closingTime))
+    return res.status(400).json({
+      id: "INVALID_TIME_FORMAT",
+      message: "Formato de tiempo incorrecto",
+    });
+
+  next(); // Si está todo bien, pasa al siguiente bloque
+};
+
+
+//-------------------------
 
 // Rutas
 app.post(
@@ -183,7 +246,7 @@ app.get("/calls/:call_id", async (req, res) => {
     const tx = await factoryContract.calls(callId);
     res.status(200).json({
       creator: tx.creator,
-      cfp:tx.cfp
+      cfp: tx.cfp,
     });
   } catch (e) {
     console.log(e);
@@ -201,16 +264,83 @@ app.get("/closing_time/:call_id", async (req, res) => {
 
   try {
     const cfp = await factoryContract.calls(callId);
+    const cfpContract = new ethers.Contract(
+      cfp.cfp, // Dirección real del contrato CFP de este llamado
+      cfpABI, // El ABI de tu archivo CFP.sol
+      factoryContract.runner, // Reutilizamos el provider/signer actual de la factory
+    );
+    const closingTime = await cfpContract.closingTime();
+    // Multiplicamos por 1000 porque JavaScript trabaja en milisegundos
+    const isoDateString = new Date(Number(closingTime) * 1000).toISOString();
+
     res.status(200).json({
-      creator: tx.creator,
-      cfp:tx.cfp
+      closingTime: isoDateString,
     });
   } catch (e) {
     console.log(e);
   }
 });
 
+app.get("/contract-address", async (req, res) => {
+  res.status(200).json({
+    address: factoryContract.target,
+  });
+});
 
+app.get("/contract-owner", async (req, res) => {
+  try {
+    const ownerAddress = await factoryContract.owner();
+
+    return res.status(200).json({
+      address: ownerAddress,
+    });
+  } catch (error) {
+    console.error("Error obteniendo contract-owner:", error);
+    return res.status(500).json({
+      id: "INTERNAL_ERROR",
+      message: "Error interno del servidor",
+    });
+  }
+});
+
+app.get("/proposal-data/:call_id/:proposal", async (req, res) => {
+  const callId = req.params.call_id;
+  const proposal = req.params.proposal;
+
+  if (!ethers.isHexString(callId, 32))
+    return res.status(400).json({
+      id: "INVALID_CALLID",
+      message: "Identificador de llamado incorrecto",
+    });
+
+  if (!ethers.isHexString(proposal, 32))
+    return res.status(400).json({
+      id: "INVALID_PROPOSAL",
+      message: "Formato de propuesta incorrecto",
+    });
+
+  try {
+    const cfp = await factoryContract.calls(callId);
+    const cfpContract = new ethers.Contract(
+      cfp.cfp, // Dirección real del contrato CFP de este llamado
+      cfpABI, // El ABI de tu archivo CFP.sol
+      factoryContract.runner, // Reutilizamos el provider/signer actual de la factory
+    );
+    const proposalData = await cfpContract.proposalData();
+    // Multiplicamos por 1000 porque JavaScript trabaja en milisegundos
+    const isoDateString = new Date(
+      Number(proposalData.timestamp) * 1000,
+    ).toISOString();
+
+    res.status(200).json({
+      blockNumber: Number(proposalData.blockNumber),
+      sender: proposalData.sender,
+      timestamp: isoDateString,
+    });
+  } catch (e) {
+    console.log(e);
+  }
+});
 
 app.listen(PORT, () => {
   console.log(`Servidor ejecutándose en http://localhost:${PORT}`);
@@ -224,57 +354,3 @@ function isIsoDate(str) {
   return !isNaN(date.getTime()) && date.toISOString() === str; //verifica que la fecha este bien
 }
 
-// -----------------MIDDLEWARESS ---------------
-const validateAddress = (req, res, next) => {
-  const address = req.body.address;
-  if (!ethers.isAddress(address)) {
-    return res.status(400).json({
-      id: "INVALID_ADDRESS",
-      message: "Dirección incorrecta o inválida",
-    });
-  }
-  next(); // Si está todo bien, pasa al siguiente bloque
-};
-
-const validateHeader = (req, res, next) => {
-  //check de la cabecera
-  if (!req.is("application/json"))
-    return res
-      .status(400)
-      .json({ id: "INVALID_MIMETYPE", message: "Tipo MIME inválido" });
-
-  next(); // Si está todo bien, pasa al siguiente bloque
-};
-
-const validateCallId = (req, res, next) => {
-  //check del callId
-  if (!ethers.isHexString(req.body.callId, 32))
-    return res.status(400).json({
-      id: "INVALID_CALLID",
-      message: "Identificador de llamado incorrecto",
-    });
-
-  next(); // Si está todo bien, pasa al siguiente bloque
-};
-
-const validateProposalFormat = (req, res, next) => {
-  //check del callId
-  if (!ethers.isHexString(req.body.proposal, 32))
-    return res.status(400).json({
-      id: "INVALID_PROPOSAL",
-      message: "Formato de propuesta incorrecto",
-    });
-
-  next(); // Si está todo bien, pasa al siguiente bloque
-};
-
-const validateIsoDate = (req, res, next) => {
-  //check del closingTIme
-  if (!isIsoDate(req.body.closingTime))
-    return res.status(400).json({
-      id: "INVALID_TIME_FORMAT",
-      message: "Formato de tiempo incorrecto",
-    });
-
-  next(); // Si está todo bien, pasa al siguiente bloque
-};
