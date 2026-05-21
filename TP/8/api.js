@@ -232,7 +232,7 @@ app.post(
         error.reason ===
           "El cierre de la convocatoria no puede estar en el pasado"
       ) {
-        return res.status(403).json({
+        return res.status(400).json({
           id: "INVALID_CLOSING_TIME",
           message: "Tiempo de cierre inválido",
         });
@@ -391,6 +391,12 @@ app.get("/calls/:call_id", async (req, res) => {
 
   try {
     const tx = await factoryContract.calls(callId);
+    if (tx.creator === ethers.ZeroAddress) {
+      return res.status(404).json({
+        id: "CALLID_NOT_FOUND",
+        message: "El llamado no existe",
+      });
+    }
     res.status(200).json({
       creator: tx.creator,
       cfp: tx.cfp,
@@ -414,7 +420,7 @@ app.get("/calls/:call_id", async (req, res) => {
   }
 });
 
-app.get("/closing_time/:call_id", async (req, res) => {
+app.get("/closing-time/:call_id", async (req, res) => {
   const callId = req.params.call_id;
 
   if (!ethers.isHexString(callId, 32))
@@ -425,12 +431,21 @@ app.get("/closing_time/:call_id", async (req, res) => {
 
   try {
     const cfp = await factoryContract.calls(callId);
+
+    if (cfp.creator === ethers.ZeroAddress) {
+      console.log(cfp.creator);
+      return res.status(404).json({
+        id: "CALLID_NOT_FOUND",
+        message: "El llamado no existe",
+      });
+    }
     const cfpContract = new ethers.Contract(
       cfp.cfp, // Dirección real del contrato CFP de este llamado
       cfpABI, // El ABI de tu archivo CFP.sol
       wallet,
     );
     const closingTime = await cfpContract.closingTime();
+
     // Multiplicamos por 1000 porque JavaScript trabaja en milisegundos
     const isoDateString = new Date(Number(closingTime) * 1000).toISOString();
 
@@ -438,16 +453,6 @@ app.get("/closing_time/:call_id", async (req, res) => {
       closingTime: isoDateString,
     });
   } catch (error) {
-    // console.error(error);
-    if (
-      error.code === "CALL_EXCEPTION" &&
-      error.reason === "El llamado no existe"
-    ) {
-      return res.status(404).json({
-        id: "CALLID_NOT_FOUND",
-        message: "El llamado no existe",
-      });
-    }
     console.error(error);
     return res.status(500).json({
       id: "INTERNAL_ERROR",
@@ -514,10 +519,10 @@ app.get("/proposal-data/:call_id/:proposal", async (req, res) => {
     });
   }
   try {
-    if (cfp.cfp === ethers.ZeroAddress) {
+    if (cfp.creator === ethers.ZeroAddress) {
       return res.status(404).json({
-        id: "PROPOSAL_NOT_FOUND",
-        message: "La propuesta no existe",
+        id: "CALLID_NOT_FOUND",
+        message: "El llamado no existe",
       });
     }
     const cfpContract = new ethers.Contract(
@@ -527,7 +532,12 @@ app.get("/proposal-data/:call_id/:proposal", async (req, res) => {
     );
 
     const proposalData = await cfpContract.proposalData(proposal);
-    // Multiplicamos por 1000 porque JavaScript trabaja en milisegundos
+    if (proposalData.sender === ethers.ZeroAddress) {
+      return res.status(404).json({
+        id: "PROPOSAL_NOT_FOUND",
+        message: "La propuesta no existe",
+      });
+    }
     const isoDateString = new Date(
       Number(proposalData.timestamp) * 1000,
     ).toISOString();
