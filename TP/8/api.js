@@ -37,22 +37,6 @@ const provider = new ethers.JsonRpcProvider(urlNodo, null, {
 // creamos la billetera del owner con la mnemonic
 const wallet = ethers.Wallet.fromPhrase(process.env.MNEMONIC_PHRASE, provider);
 
-let txQueue = Promise.resolve();
-
-async function sendSerialized(fn) {
-  const prev = txQueue;
-  let release;
-  txQueue = new Promise((resolve) => {
-    release = resolve;
-  });
-  await prev;
-  try {
-    return await fn();
-  } finally {
-    release();
-  }
-}
-
 const factoryContract = new ethers.Contract(
   addressContract,
   factoryABI,
@@ -199,9 +183,8 @@ app.post(
     try {
       // console.log(unixTimestamp);
 
-      const tx = await sendSerialized(() =>
-        factoryContract.createFor(callId, unixTimestamp, msgSignerAddress),
-      );
+      const tx = await factoryContract.createFor(callId, unixTimestamp, msgSignerAddress);
+    
       const receipt = await tx.wait();
       res.status(201).json({
         id: "OK",
@@ -280,9 +263,8 @@ app.post(
           id: "ALREADY_AUTHORIZED",
           message: "Ya está autorizado",
         });
-      const tx = await sendSerialized(() =>
-        factoryContract.authorize(msgSignerAddress),
-      );
+      const tx = await factoryContract.authorize(msgSignerAddress);
+    
       const receipt = await tx.wait();
       res.status(200).json({
         id: "OK",
@@ -316,9 +298,8 @@ app.post(
     const { callId, proposal } = req.body;
 
     try {
-      const tx = await sendSerialized(() =>
-        factoryContract.registerProposal(callId, proposal),
-      );
+      const tx = await factoryContract.registerProposal(callId, proposal);
+    
       const receipt = await tx.wait();
       res.status(201).json({
         id: "OK",
