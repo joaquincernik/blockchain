@@ -1,4 +1,4 @@
-import { configVariable,defineConfig } from "hardhat/config";
+import { configVariable, defineConfig } from "hardhat/config";
 import hardhatEthers from "@nomicfoundation/hardhat-ethers";
 import hardhatEthersChaiMatchers from "@nomicfoundation/hardhat-ethers-chai-matchers";
 import hardhatMocha from "@nomicfoundation/hardhat-mocha";
@@ -15,7 +15,7 @@ export default defineConfig({
   ],
   solidity: "0.8.19",
   networks: {
-    localhost: {
+    hardhat: {
       type: "edr-simulated", // Le avisa al motor moderno que es el nodo local
       accounts: {
         mnemonic: process.env.MNEMONIC_PHRASE,
@@ -23,5 +23,8 @@ export default defineConfig({
         initialIndex: 0,
       },
     },
+  },
+  localhost: {
+    url: "http://127.0.0.1:8545",
   },
 });
