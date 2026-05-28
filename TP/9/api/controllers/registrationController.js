@@ -194,9 +194,7 @@ export async function registrationsPatch(req, res) {
 
   const registration = await getRegistrationsDb(db, address);
   if (registration) {
-    //ya esta en la bd
-    console.log("aaa" + registration.nonce);
-    
+    //ya esta en la bd    
     const payloadHex = ethers.solidityPacked(
       ["string", "address", "uint256", "string"],
       [PATCH_PREFIX, CFP_FACTORY_ADDRESS, registration.nonce, newName],
@@ -207,7 +205,6 @@ export async function registrationsPatch(req, res) {
       msgSignerAddress = ethers.verifyMessage(messageBytes, signature); //aca descubro quien firmo ese message
       // console.log(`Firma verificada. Creador asignado: ${msgSignerAddress}`);
     } catch (e) {
-      console.error(e);
       return res.status(ERROR_REGISTRY["INVALID_SIGNATURE"].status).json({
         id: "INVALID_SIGNATURE",
         message: ERROR_REGISTRY["INVALID_SIGNATURE"].message,
@@ -261,7 +258,6 @@ export async function authorize(req, res) {
     msgSignerAddress = ethers.verifyMessage(messageBytes, signature); //aca descubro quien firmo ese message
     // console.log(`Firma verificada. Creador asignado: ${msgSignerAddress}`);
   } catch (e) {
-    console.error(e);
     return res.status(ERROR_REGISTRY["INVALID_SIGNATURE"].status).json({
       id: "INVALID_SIGNATURE",
       message: ERROR_REGISTRY["INVALID_SIGNATURE"].message,
@@ -286,6 +282,10 @@ export async function authorize(req, res) {
     await incrementNonceRegistrationsDb(CFP_ADMIN_ADDRESS);
   } catch (error) {
     console.error(error);
+    return res.status(500).json({
+      id: "INTERNAL_ERROR",
+      message: "Error interno",
+    });
   }
 
   return res.status(200).json({
@@ -310,7 +310,6 @@ export async function unauthorize(req, res) {
     msgSignerAddress = ethers.verifyMessage(messageBytes, signature); //aca descubro quien firmo ese message
     // console.log(`Firma verificada. Creador asignado: ${msgSignerAddress}`);
   } catch (e) {
-    console.error(e);
     return res.status(ERROR_REGISTRY["INVALID_SIGNATURE"].status).json({
       id: "INVALID_SIGNATURE",
       message: ERROR_REGISTRY["INVALID_SIGNATURE"].message,
@@ -328,6 +327,10 @@ export async function unauthorize(req, res) {
     await tx.wait();
   } catch (error) {
     console.error(error);
+    return res.status(500).json({
+      id: "INTERNAL_ERROR",
+      message: "Error interno",
+    });
   }
 
   try {
@@ -339,6 +342,10 @@ export async function unauthorize(req, res) {
     await incrementNonceRegistrationsDb(db, CFP_ADMIN_ADDRESS);
   } catch (error) {
     console.error(error);
+    return res.status(500).json({
+      id: "INTERNAL_ERROR",
+      message: "Error interno",
+    });
   }
 
   return res.status(200).json({
