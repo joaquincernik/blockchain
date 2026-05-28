@@ -160,10 +160,16 @@ export async function callId(req, res) {
 export async function verifyMerkel(req, res) {
   const { proposalId, leaf, proof } = req.body;
 
-  if (!proposalId || !leaf || !Array.isArray(proof)) {
+  if (!proposalId || !leaf || proof === undefined || proof === null) {
     return res.status(ERROR_REGISTRY["MISSING_FIELD"].status).json({
       id: "MISSING_FIELD",
       message: ERROR_REGISTRY["MISSING_FIELD"].message,
+    });
+  }
+  if (!Array.isArray(proof)) {
+    return res.status(ERROR_REGISTRY["INVALID_PROPOSAL"].status).json({
+      id: "INVALID_PROPOSAL",
+      message: ERROR_REGISTRY["INVALID_PROPOSAL"].message,
     });
   }
 
