@@ -30,7 +30,7 @@ async function configurarTablas(db) {
   await db.exec(`
     CREATE TABLE IF NOT EXISTS registrations (
       address TEXT PRIMARY KEY,
-      name TEXT NOT NULL,
+      name TEXT ,
       nonce INTEGER NOT NULL DEFAULT 1,
       status TEXT NOT NULL CHECK(status IN ('pending', 'registered', 'authorized', 'archived'))
     );
@@ -40,8 +40,8 @@ async function configurarTablas(db) {
   await db.exec(`
     CREATE TABLE IF NOT EXISTS calls (
       callId TEXT PRIMARY KEY,
-      title TEXT NOT NULL,
-      description TEXT NOT NULL,
+      title TEXT ,
+      description TEXT,
       status TEXT NOT NULL CHECK(status IN ('pending', 'created')),
       cfp TEXT -- Aquí guardaremos la dirección del contrato cuando se despliegue (event listener)
     );
@@ -65,7 +65,7 @@ async function configurarTablas(db) {
  * Actualiza un registro existente que estaba 'archived' (Re-registro)
  * Mantiene el nonce que ya tenía e incrementa tras procesar
  */
-export async function actualizarRegistroArchivado(db, address, nuevoNombre) {
+export async function updateRegisterName(db, address, nuevoNombre) {
   const sql = `
     UPDATE registrations 
     SET name = ?, status = 'pending' 
@@ -73,7 +73,7 @@ export async function actualizarRegistroArchivado(db, address, nuevoNombre) {
   `;
   await db.run(sql, [nuevoNombre, address]);
 }
-export async function autorizar(db, address) {
+export async function authorizeRegistrationDb(db, address) {
   const sql = `
     UPDATE registrations 
     SET status = 'authorized' 
@@ -82,7 +82,7 @@ export async function autorizar(db, address) {
   await db.run(sql, [address]);
 }
 
-export async function desautorizar(db, address) {
+export async function unauthorizeRegistrationDb(db, address) {
   const sql = `
     UPDATE registrations 
     SET status = 'archived' 
@@ -91,7 +91,7 @@ export async function desautorizar(db, address) {
   await db.run(sql, [address]);
 }
 
-export async function eliminarRegistro(db, address) {
+export async function deleteRegistrationDb(db, address) {
   const sql = `
     DELETE registrations  
     WHERE address = ?
@@ -115,6 +115,27 @@ export async function crearLlamadoPendiente(db, callId, title, description) {
     throw error;
   }
 }
+
+export async function insertCfp(db, callId) {
+  let sql;
+  if(getCallById(callId)){
+    let existingCall = getCallById(callId);
+     sql = `UPDATE calls 
+      SET status = 'created' 
+      WHERE callId = ?
+    `;
+
+  }
+  else{
+     sql = `
+      INSERT INTO calls (callId) 
+      VALUES (?,'created')
+    `;
+  }
+
+  await db.run(sql, [callId]);
+}
+
 /**
  * Busca un registro por su dirección
  */
@@ -122,6 +143,11 @@ export async function obtenerRegistro(db, address) {
   const sql = `SELECT * FROM registrations WHERE address = ?`;
   // db.get devuelve la fila como objeto o undefined si no existe
   return await db.get(sql, [address]);
+}
+export async function getProposalById(db, callId, proposalId) {
+  const sql = `SELECT * FROM proposal WHERE proposal = ? AND callId = ?`;
+  // db.get devuelve la fila como objeto o undefined si no existe
+  return await db.get(sql, [proposalId,callId]);
 }
 
 /**
@@ -144,6 +170,7 @@ export async function insertarAdmin(db, address, name) {
 export async function getCallById(db, callId) {
   const sql = `SELECT * FROM calls WHERE callId = ?`;
   const call = await db.get(sql, [callId]);
+  return call;
 }
 
 export async function insertProposal(
@@ -168,17 +195,25 @@ export async function insertProposal(
   ]);
 }
 
-export async function incrementNonce(db,name,address){
-    const sql = `UPDATE registrations 
+export async function incrementNonce(db, name, address) {
+  const sql = `UPDATE registrations 
       SET name = ?, nonce = nonce + 1 
       WHERE address = ?
     `;
-    await db.run(sql,[name,address]);
+  await db.run(sql, [name, address]);
 }
-export async function updateNameRegister(db,name,address){
-    const sql = `UPDATE registrations 
+
+export async function updateRegistrationState(db, address, status) {
+  const sql = `UPDATE registrations 
+      SET status = ? 
+      WHERE address = ?
+    `;
+  await db.run(sql, [status,address]);
+}
+export async function updateNameRegister(db, name, address) {
+  const sql = `UPDATE registrations 
       SET name = ?, nonce = nonce + 1 
       WHERE address = ?
     `;
-    await db.run(sql,[name,address]);
+  await db.run(sql, [name, address]);
 }

@@ -3,7 +3,7 @@ import path from "path";
 import fs from "fs";
 import { fileURLToPath } from "url";
 import { MerkleTree } from "merkletreejs";
-import { ethers, NonceManager } from "ethers";
+import { ethers, keccak256, NonceManager } from "ethers";
 import {
   validateAddress,
   validateHeader,
@@ -15,18 +15,19 @@ import {
   validatePresenceRegisterProposal,
 } from "./middlewares.js";
 import {
-  autorizar,
+  authorizeRegistrationDb,
   getDb,
   incrementNonce,
-  desautorizar,
-  eliminarRegistro,
+  unauthorizeRegistrationDb,
+  deleteRegistrationDb,
   updateNameRegister,
+  getProposalById,
 } from "./database.js";
 import {
   insertarNuevoRegistro,
   obtenerRegistro,
   crearLlamadoPendiente,
-  actualizarRegistroArchivado,
+  updateRegisterName,
   getCallById,
   insertProposal,
 } from "./database.js";
@@ -196,16 +197,18 @@ export async function register(req, res) {
     // 3. Guardar los cambios en SQLite
     if (usuarioExistente && usuarioExistente.status === "archived") {
       // Caso: Re-registro de una cuenta archivada
-      await actualizarRegistroArchivado(db, address, name);
+      await updateRegisterName(db, address, name);
     } else {
       // Caso: Cuenta completamente nueva
       await insertarNuevoRegistro(db, address, name);
     }
 
-    const receipt = await tx.wait();
+    let status = usuarioExistente ? usuarioExistente.status : "pending";
+
     res.status(200).json({
       id: "OK",
       message: "OK",
+      status,
     });
   } catch (error) {
     //// console.error(error);
@@ -379,7 +382,7 @@ export async function callId(req, res) {
 export async function registrationsGet(req, res) {
   const db = getDb();
   let address = req.params.address;
-  const registration = obtenerRegistro(db, address);
+  const registration = await obtenerRegistro(db, address);
   if (registration) {
     //ya esta en la bd
     return res.status(200).json({
@@ -477,7 +480,7 @@ export async function authorize(req, res) {
   const signature = req.body.signature;
   const address = req.params.address;
   const db = getDb();
-  const nonceAdmin = await obtenerRegistro(db, CFP_ADMIN_ADDRESS).nonce;
+  const nonceAdmin = await obtenerRegistro((db, CFP_ADMIN_ADDRESS)).nonce;
   const payloadHex = ethers.solidityPacked(
     ["string", "address", "uint256", "address"],
     [AUTHORIZE_PREFIX, CFP_FACTORY_ADDRESS, nonceAdmin, address],
@@ -509,7 +512,7 @@ export async function authorize(req, res) {
   }
 
   try {
-    await autorizar(address);
+    await authorizeRegistrationDb(address);
     await incrementNonce(CFP_ADMIN_ADDRESS);
   } catch (error) {
     console.error(error);
@@ -525,7 +528,7 @@ export async function unauthorize(req, res) {
   const signature = req.body.signature;
   const address = req.params.address;
   const db = getDb();
-  const nonceAdmin = await obtenerRegistro(db, CFP_ADMIN_ADDRESS).nonce;
+  const nonceAdmin = await obtenerRegistro((db, CFP_ADMIN_ADDRESS)).nonce;
   const payloadHex = ethers.solidityPacked(
     ["string", "address", "uint256", "address"],
     [UNAUTHORIZE_PREFIX, CFP_FACTORY_ADDRESS, nonceAdmin, address],
@@ -557,12 +560,12 @@ export async function unauthorize(req, res) {
   }
 
   try {
-    if (factoryContract.createdByCount(address) > 0) {
-      await eliminarRegistro(db, address);
+    if (factoryContract.createdByCount(address) == 0) {
+      await deleteRegistrationDb(db, address);
     } else {
-      await desautorizar(db, address);
+      await unauthorizeRegistrationDb(db, address);
     }
-    await incrementNonce(db,CFP_ADMIN_ADDRESS);
+    await incrementNonce(db, CFP_ADMIN_ADDRESS);
   } catch (error) {
     console.error(error);
   }
@@ -612,5 +615,108 @@ export async function verifyMerkel(req, res) {
   } catch (error) {
     console.error("Error en verifyProof:", error);
     return res.status(500).json({ message: "INTERNAL_ERROR" });
+  }
+}
+
+export async function proposalData(req, res) {
+  const callId = req.params.call_id;
+  const proposal = req.params.proposal;
+  const db = getDb();
+
+  if (!ethers.isHexString(callId, 32))
+    return res.status(400).json({
+      id: "INVALID_CALLID",
+      message: "Identificador de llamado incorrecto",
+    });
+
+  if (!ethers.isHexString(proposal, 32))
+    return res.status(400).json({
+      id: "INVALID_PROPOSAL",
+      message: "Formato de propuesta incorrecto",
+    });
+
+  let cfp;
+
+  try {
+    cfp = await factoryContract.calls(callId);
+  } catch (error) {
+    if (
+      error.code === "CALL_EXCEPTION" &&
+      error.reason === "El llamado no existe"
+    ) {
+      return res.status(404).json({
+        id: "CALLID_NOT_FOUND",
+        message: "El llamado no existe",
+      });
+    }
+    console.error(error);
+    return res.status(500).json({
+      id: "INTERNAL_ERROR",
+      message: "Error interno",
+    });
+  }
+  try {
+    if (cfp.creator === ethers.ZeroAddress) {
+      return res.status(404).json({
+        id: "CALLID_NOT_FOUND",
+        message: "El llamado no existe",
+      });
+    }
+    const cfpContract = new ethers.Contract(
+      cfp.cfp, // Dirección real del contrato CFP de este llamado
+      cfpABI, // El ABI de tu archivo CFP.sol
+      wallet,
+    );
+
+    const proposalData = await cfpContract.proposalData(proposal);
+    if (proposalData.sender === ethers.ZeroAddress) {
+      return res.status(404).json({
+        id: "PROPOSAL_NOT_FOUND",
+        message: "La propuesta no existe",
+      });
+    }
+    const isoDateString = new Date(
+      Number(proposalData.timestamp) * 1000,
+    ).toISOString();
+
+    let blockNumber = Number(proposalData.blockNumber);
+    let sender = proposalData.sender;
+    let timestamp = isoDateString;
+    let proposalDb = await getProposalById(db, callId, proposal);
+    if (!proposalDb) {
+      res.status(200).json({
+        blockNumber,
+        sender,
+        timestamp,
+      });
+    } else {
+      let proof = JSON.parse(proposalDb.proof);
+      proof = Object.keys(proof);
+      const titleHash = ethers
+        .keccak256(ethers.toUtf8Bytes(proposalDb.title.trim()))
+        .toLowerCase();
+      const descHash = ethers
+        .keccak256(ethers.toUtf8Bytes(proposalDb.description.trim()))
+        .toLowerCase();
+      res.status(200).json({
+        blockNumber,
+        sender,
+        timestamp,
+        proof,
+        estado: proposalDb.status,
+        callId,
+        title: proposalDb.title,
+        titleHash,
+        description: proposalDb.description,
+        descriptionHash,
+      });
+    }
+    // no esta en la db
+  } catch (e) {
+    console.error(e);
+    return res.status(500).json({
+      id: "INTERNAL_ERROR",
+      message: "Error interno",
+    });
   }
 }
