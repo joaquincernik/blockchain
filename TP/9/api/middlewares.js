@@ -45,8 +45,8 @@ export const validateCallId = (req, res, next) => {
 };
 
 export const validateProposalFormat = (req, res, next) => {
-  //check del callId
-  if (!ethers.isHexString(req.body.proposal, 32))
+  //check del proposalId
+  if (req.body.proposalId && !ethers.isHexString(req.body.proposalId, 32))
     return res.status(400).json({
       id: "INVALID_PROPOSAL",
       message: "Formato de propuesta incorrecto",
@@ -112,7 +112,7 @@ export const validatePresenceRegisterProposal = (req, res, next) => {
       .status(400)
       .json({ id: "MISSING_FIELD", message: "Campo requerido ausente" });
 
-  if (req.body.callId == undefined || req.body.title == undefined || req.body.files == undefined)
+  if (req.body.callId == undefined || req.body.title == undefined || req.body.description == undefined || req.body.files == undefined)
     return res
       .status(400)
       .json({ id: "MISSING_FIELD", message: "Campo requerido ausente" });
@@ -192,6 +192,11 @@ export const validateBytesName = (req, res, next) => {
 
 export const validateFiles = (req, res, next) => {
   const files = req.body.files;
+  if (!Array.isArray(files))
+    return res.status(ERROR_REGISTRY["INVALID_PROPOSAL"].status).json({
+      id: "INVALID_PROPOSAL",
+      message: ERROR_REGISTRY["INVALID_PROPOSAL"].message,
+    });
   if (files.length > 125)
     return res.status(ERROR_REGISTRY["TOO_MANY_FILES"].status).json({
       id: "TOO_MANY_FILES",

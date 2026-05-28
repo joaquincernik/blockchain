@@ -56,9 +56,10 @@ export async function register(req, res) {
   let name = req.body.name;
   name = name.trim()
   const db = getDb();
+  const addressLower = address.toLowerCase();
 
   //primero chequeamos con la bd
-  const usuarioExistente = await getRegistrationsDb(db, address);
+  const usuarioExistente = await getRegistrationsDb(db, addressLower);
 
   if (usuarioExistente) {
     const estado = usuarioExistente.status;
@@ -96,17 +97,17 @@ export async function register(req, res) {
   }
   try {
     let status = 'pending';
-    let isRegistered = await factoryContract.isRegistered(address);
+    let isRegistered = await factoryContract.isRegistered(addressLower);
     if (isRegistered) status = "registered";
-    let isAuthorized = await factoryContract.isAuthorized(address);
+    let isAuthorized = await factoryContract.isAuthorized(addressLower);
     if (isAuthorized) status = 'authorized'
 
     if (usuarioExistente) {
       // Caso: Re-registro de una cuenta archivada
-      await updateRegistrationsDb(db, address, name, status);
+      await updateRegistrationsDb(db, addressLower, name, status);
     } else {
       // Caso: Cuenta completamente nueva
-      await insertRegistrationsDb(db, address, name, status);
+      await insertRegistrationsDb(db, addressLower, name, status);
     }
 
     res.status(200).json({
@@ -136,7 +137,7 @@ export async function authorizedAddress(req, res) {
   }
 
   try {
-    const tx = await factoryContract.isAuthorized(address);
+    const tx = await factoryContract.isAuthorized(address.toLowerCase());
     res.status(200).json({
       authorized: tx,
     });
@@ -151,7 +152,7 @@ export async function authorizedAddress(req, res) {
 
 export async function registrationsGet(req, res) {
   const db = getDb();
-  let address = req.params.address;
+  let address = req.params.address.toLowerCase();
   const registration = await getRegistrationsDb(db, address);
   if (registration) {
     //ya esta en la bd
@@ -252,8 +253,17 @@ export async function getAdminNonce(req, res) {
 
 export async function authorize(req, res) {
   const signature = req.body.signature;
-  const address = req.params.address;
+  const address = req.params.address.toLowerCase();
   const db = getDb();
+
+  const target = await getRegistrationsDb(db, address);
+  if (!target) {
+    return res.status(404).json({
+      id: "NOT_REGISTERED",
+      message: "No registrado",
+    });
+  }
+
   let admin = await getRegistrationsDb(db, CFP_ADMIN_ADDRESS);
   const nonceAdmin = admin.nonce;
   // console.log(nonceAdmin);
@@ -306,8 +316,17 @@ export async function authorize(req, res) {
 
 export async function unauthorize(req, res) {
   const signature = req.body.signature;
-  const address = req.params.address;
+  const address = req.params.address.toLowerCase();
   const db = getDb();
+
+  const target = await getRegistrationsDb(db, address);
+  if (!target) {
+    return res.status(404).json({
+      id: "NOT_REGISTERED",
+      message: "No registrado",
+    });
+  }
+
   let admin = await getRegistrationsDb(db, CFP_ADMIN_ADDRESS);
   const nonceAdmin = admin.nonce;
   const payloadHex = ethers.solidityPacked(
@@ -333,7 +352,7 @@ export async function unauthorize(req, res) {
   }
 
   try {
-    const tx = await factoryContract.authorize(address);
+    const tx = await factoryContract.unauthorize(address);
   //  await tx.wait();
   } catch (error) {
     console.error(error);
@@ -344,7 +363,7 @@ export async function unauthorize(req, res) {
   }
 
   try {
-    if (factoryContract.createdByCount(address) == 0) {
+    if (await factoryContract.createdByCount(address) == 0) {
       await deleteRegistrationsDb(db, address);
     } else {
       await unauthorizeRegistrationsDb(db, address);

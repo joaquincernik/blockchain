@@ -64,6 +64,7 @@ export async function registerProposal(req, res) {
     const buffersHoja = hojas.map((leaf) => Buffer.from(ethers.getBytes(leaf)));
 
     const tree = new MerkleTree(buffersHoja, customHashFn, {
+      sortLeaves: true,
       sortPairs: true,
     });
 

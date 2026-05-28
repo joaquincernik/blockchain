@@ -10,7 +10,7 @@ import {
   getProposalsDb,
 } from "../database.js";
 import { ERROR_REGISTRY } from "../errors.js";
-import { factoryContract } from "../api.js";
+import { factoryContract, wallet } from "../api.js";
 
 
 const urlNodo = "http://127.0.0.1:8545";
@@ -67,6 +67,12 @@ export async function create(req, res) {
     });
   }
 
+  if (!ethers.isHexString(signature) || ethers.getBytes(signature).length !== 65) {
+    return res.status(ERROR_REGISTRY["INVALID_SIGNATURE"].status).json({
+      id: "INVALID_SIGNATURE",
+      message: ERROR_REGISTRY["INVALID_SIGNATURE"].message,
+    });
+  }
   const payloadHex = ethers.solidityPacked(
     ["string", "address", "bytes32"],
     [CREATE_PREFIX, CFP_FACTORY_ADDRESS, callId],
@@ -133,12 +139,13 @@ export async function callId(req, res) {
         status: call.status,
       });
     } else if (call.status === "created") {
+      const callData = await factoryContract.calls(callId);
       return res.status(200).json({
         title: call.title,
         description: call.description,
         status: call.status,
-        creator: call.creator,
-        cfp: call.cfp,
+        creator: callData.creator,
+        cfp: callData.cfp,
       });
     }
   } catch (error) {
@@ -262,6 +269,7 @@ export async function proposalData(req, res) {
         blockNumber,
         sender,
         timestamp,
+        estado: "open",
       });
     } else {
       let proof = JSON.parse(proposalDb.proof);
@@ -271,7 +279,7 @@ export async function proposalData(req, res) {
         .toLowerCase();
       let descHash = '';
       if(proposalDb.description)
-        descHash.keccak256(ethers.toUtf8Bytes(proposalDb.description.trim())).toLowerCase();
+        descHash = ethers.keccak256(ethers.toUtf8Bytes(proposalDb.description.trim())).toLowerCase();
       
       res.status(200).json({
         blockNumber,
@@ -283,7 +291,7 @@ export async function proposalData(req, res) {
         title: proposalDb.title,
         titleHash,
         description: proposalDb.description,
-        descHash ,
+        descHash,
       });
     }
     // no esta en la db

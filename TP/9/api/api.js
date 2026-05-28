@@ -72,7 +72,7 @@ const provider = new ethers.JsonRpcProvider(urlNodo, undefined, {
 }); //conectamos al nodo de hardhat
 
 // creamos la billetera del owner con la mnemonic
-const wallet = ethers.Wallet.fromPhrase(CFP_MNEMONIC, provider);
+export const wallet = ethers.Wallet.fromPhrase(CFP_MNEMONIC, provider);
 
 export const factoryContract = new ethers.Contract(
   CFP_FACTORY_ADDRESS,
@@ -176,7 +176,7 @@ async function handle(evt, db) {
       let addressAuthorized = evt.args[0].toLowerCase();
       await authorizeRegistrationsDb(db, addressAuthorized);
     } else if (evt.eventName == "CreatorUnauthorized") {
-      let addressAuthorized = evt.args[0];
+      let addressAuthorized = evt.args[0].toLowerCase();
       await unauthorizeRegistrationsDb(db, addressAuthorized);
     } else if (evt.eventName == "CFPCreated") {
       let callId = evt.args[1];

@@ -95,7 +95,7 @@ export async function unauthorizeRegistrationsDb(db, address) {
 
 export async function deleteRegistrationsDb(db, address) {
   const sql = `
-    DELETE registrations  
+    DELETE FROM registrations  
     WHERE address = ?
   `;
   await db.run(sql, [address]);
@@ -110,7 +110,7 @@ export async function getRegistrationsDb(db, address) {
   return await db.get(sql, [address]);
 }
 export async function getProposalsDb(db, callId, proposalId) {
-  const sql = `SELECT * FROM proposal WHERE proposal = ? AND callId = ?`;
+  const sql = `SELECT * FROM proposals WHERE proposalId = ? AND callId = ?`;
   // db.get devuelve la fila como objeto o undefined si no existe
   return await db.get(sql, [proposalId, callId]);
 }
@@ -184,16 +184,16 @@ export async function insertCallsDb(db, callId, title, description) {
 
 export async function updateCallsStatusDb(db, callId) {
   let sql;
-  if (await getCallsDb(db, callId)) {
-    let existingCall = getCallsDb(db, callId);
+  const existingCall = await getCallsDb(db, callId);
+  if (existingCall) {
     sql = `UPDATE calls 
       SET status = 'created' 
       WHERE callId = ?
     `;
   } else {
     sql = `
-      INSERT INTO calls (callId) 
-      VALUES (?,'created')
+      INSERT INTO calls (callId, status) 
+      VALUES (?, 'created')
     `;
   }
 
