@@ -256,27 +256,17 @@ export async function authorize(req, res) {
   const address = req.params.address.toLowerCase();
   const db = getDb();
 
-  const target = await getRegistrationsDb(db, address);
-  if (!target) {
-    return res.status(404).json({
-      id: "NOT_REGISTERED",
-      message: "No registrado",
-    });
-  }
-
   let admin = await getRegistrationsDb(db, CFP_ADMIN_ADDRESS);
   const nonceAdmin = admin.nonce;
-  // console.log(nonceAdmin);
 
   const payloadHex = ethers.solidityPacked(
     ["string", "address", "uint256", "address"],
     [AUTHORIZE_PREFIX, CFP_FACTORY_ADDRESS, nonceAdmin, address],
-  ); //aca concateno todo
+  );
   const messageBytes = ethers.getBytes(payloadHex);
   let msgSignerAddress;
   try {
-    msgSignerAddress = ethers.verifyMessage(messageBytes, signature); //aca descubro quien firmo ese message
-    // console.log(`Firma verificada. Creador asignado: ${msgSignerAddress}`);
+    msgSignerAddress = ethers.verifyMessage(messageBytes, signature);
   } catch (e) {
     return res.status(ERROR_REGISTRY["INVALID_SIGNATURE"].status).json({
       id: "INVALID_SIGNATURE",
@@ -290,9 +280,22 @@ export async function authorize(req, res) {
     });
   }
 
+  const target = await getRegistrationsDb(db, address);
+  if (!target) {
+    return res.status(ERROR_REGISTRY["NOT_REGISTERED"].status).json({
+      id: "NOT_REGISTERED",
+      message: ERROR_REGISTRY["NOT_REGISTERED"].message,
+    });
+  }
+  if (target.status === "archived") {
+    return res.status(ERROR_REGISTRY["NOT_REGISTERED"].status).json({
+      id: "NOT_REGISTERED",
+      message: ERROR_REGISTRY["NOT_REGISTERED"].message,
+    });
+  }
+
   try {
     const tx = await factoryContract.authorize(address);
-   // await tx.wait();
   } catch (error) {
     console.error(error);
   }
@@ -319,25 +322,16 @@ export async function unauthorize(req, res) {
   const address = req.params.address.toLowerCase();
   const db = getDb();
 
-  const target = await getRegistrationsDb(db, address);
-  if (!target) {
-    return res.status(404).json({
-      id: "NOT_REGISTERED",
-      message: "No registrado",
-    });
-  }
-
   let admin = await getRegistrationsDb(db, CFP_ADMIN_ADDRESS);
   const nonceAdmin = admin.nonce;
   const payloadHex = ethers.solidityPacked(
     ["string", "address", "uint256", "address"],
     [UNAUTHORIZE_PREFIX, CFP_FACTORY_ADDRESS, nonceAdmin, address],
-  ); //aca concateno todo
+  );
   const messageBytes = ethers.getBytes(payloadHex);
   let msgSignerAddress;
   try {
-    msgSignerAddress = ethers.verifyMessage(messageBytes, signature); //aca descubro quien firmo ese message
-    // console.log(`Firma verificada. Creador asignado: ${msgSignerAddress}`);
+    msgSignerAddress = ethers.verifyMessage(messageBytes, signature);
   } catch (e) {
     return res.status(ERROR_REGISTRY["INVALID_SIGNATURE"].status).json({
       id: "INVALID_SIGNATURE",
@@ -348,6 +342,20 @@ export async function unauthorize(req, res) {
     return res.status(ERROR_REGISTRY["INVALID_SIGNATURE"].status).json({
       id: "INVALID_SIGNATURE",
       message: ERROR_REGISTRY["INVALID_SIGNATURE"].message,
+    });
+  }
+
+  const target = await getRegistrationsDb(db, address);
+  if (!target) {
+    return res.status(ERROR_REGISTRY["NOT_REGISTERED"].status).json({
+      id: "NOT_REGISTERED",
+      message: ERROR_REGISTRY["NOT_REGISTERED"].message,
+    });
+  }
+  if (target.status === "archived") {
+    return res.status(ERROR_REGISTRY["NOT_REGISTERED"].status).json({
+      id: "NOT_REGISTERED",
+      message: ERROR_REGISTRY["NOT_REGISTERED"].message,
     });
   }
 

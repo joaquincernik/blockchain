@@ -203,10 +203,16 @@ export const validateFiles = (req, res, next) => {
       message: ERROR_REGISTRY["TOO_MANY_FILES"].message,
     });
 
-  // Verificar hashes duplicados
-  const uniqueFiles = new Set(
-    files.map((hash) => (typeof hash === "string" ? hash.toLowerCase() : hash)),
-  );
+  for (const file of files) {
+    if (typeof file !== "string" || !ethers.isHexString(file, 32)) {
+      return res.status(ERROR_REGISTRY["INVALID_PROPOSAL"].status).json({
+        id: "INVALID_PROPOSAL",
+        message: ERROR_REGISTRY["INVALID_PROPOSAL"].message,
+      });
+    }
+  }
+
+  const uniqueFiles = new Set(files.map((hash) => hash.toLowerCase()));
   if (uniqueFiles.size !== files.length) {
     return res.status(ERROR_REGISTRY["INVALID_PROPOSAL"].status).json({
       id: "INVALID_PROPOSAL",

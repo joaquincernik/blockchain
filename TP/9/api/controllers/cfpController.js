@@ -167,6 +167,29 @@ export async function verifyMerkel(req, res) {
     });
   }
 
+  if (!ethers.isHexString(proposalId, 32)) {
+    return res.status(ERROR_REGISTRY["INVALID_PROPOSAL"].status).json({
+      id: "INVALID_PROPOSAL",
+      message: ERROR_REGISTRY["INVALID_PROPOSAL"].message,
+    });
+  }
+
+  if (!ethers.isHexString(leaf, 32)) {
+    return res.status(ERROR_REGISTRY["INVALID_PROPOSAL"].status).json({
+      id: "INVALID_PROPOSAL",
+      message: ERROR_REGISTRY["INVALID_PROPOSAL"].message,
+    });
+  }
+
+  for (const p of proof) {
+    if (typeof p !== "string" || !ethers.isHexString(p, 32)) {
+      return res.status(ERROR_REGISTRY["INVALID_PROPOSAL"].status).json({
+        id: "INVALID_PROPOSAL",
+        message: ERROR_REGISTRY["INVALID_PROPOSAL"].message,
+      });
+    }
+  }
+
   if (proof.length > 7) {
     return res.status(ERROR_REGISTRY["PROOF_TOO_LONG"].status).json({
       id: "PROOF_TOO_LONG",
@@ -179,11 +202,9 @@ export async function verifyMerkel(req, res) {
     const leafHex = leaf.toLowerCase();
     const proofHex = proof.map((p) => p.toLowerCase());
 
-    // 3. Necesitamos exactamente la misma función de hash que usamos al crear el árbol
     const customHashFn = (data) =>
       Buffer.from(ethers.getBytes(ethers.keccak256(data)));
 
-    // 4. Usamos el método estático de la librería
     const isValid = MerkleTree.verify(
       proofHex,
       leafHex,
