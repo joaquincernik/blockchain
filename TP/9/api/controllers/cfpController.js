@@ -82,7 +82,7 @@ export async function create(req, res) {
     });
   }
   //check de que este athorized
-  const authorized = await factoryContract.isAuthorized(msgSignerAddress);
+  const authorized = await factoryContract.isAuthorized(msgSignerAddress.toLowerCase());
   if (!authorized)
     return res.status(ERROR_REGISTRY["UNAUTHORIZED"].status).json({
       id: "UNAUTHORIZED",

@@ -81,7 +81,7 @@ export async function registerProposal(req, res) {
   try {
     const tx = await factoryContract.registerProposal(callId, proposal);
     await tx.wait();
-    await insertProposalsDb(proposal, callId, title, description, proofObject);
+    await insertProposalsDb(db, proposal, callId, title, description, proofObject);
     res.status(201).json({
       id: "OK",
       message: "OK",

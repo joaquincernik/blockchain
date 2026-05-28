@@ -1,5 +1,5 @@
 import path from "path";
-import fs from "fs";
+import fs, { stat } from "fs";
 import { fileURLToPath } from "url";
 import { ethers } from "ethers";
 import {
@@ -24,7 +24,7 @@ const UNAUTHORIZE_PREFIX = "unauthorizePOST";
 
 const CFP_FACTORY_ADDRESS = process.env.CFP_FACTORY_ADDRESS;
 const CFP_MNEMONIC = process.env.CFP_MNEMONIC;
-const CFP_ADMIN_ADDRESS = process.env.CFP_ADMIN_ADDRESS;
+const CFP_ADMIN_ADDRESS = process.env.CFP_ADMIN_ADDRESS.toLowerCase();
 
 const FACTORY_ABI_ADDRESS =
   "../../contracts/artifacts/contracts/CFPFactory.sol/CFPFactory.json";
@@ -50,7 +50,9 @@ const factoryContract = new ethers.Contract(
 );
 
 export async function register(req, res) {
-  const { address, name, signature } = req.body;
+  const { address,signature } = req.body;
+  let name = req.body.name;
+  name = name.trim()
   const db = getDb();
 
   //primero chequeamos con la bd
@@ -59,9 +61,7 @@ export async function register(req, res) {
   if (usuarioExistente) {
     const estado = usuarioExistente.status;
     // Si está 'archived', se permite el re-registro.
-    if (estado === "archived") {
-      // Se permite re-registro
-    } else {
+    if (estado !== "archived") {
       return res.status(ERROR_REGISTRY["ALREADY_IN_SYSTEM"].status).json({
         id: "ALREADY_IN_SYSTEM",
         message: ERROR_REGISTRY["ALREADY_IN_SYSTEM"].message,
@@ -71,7 +71,7 @@ export async function register(req, res) {
   }
   const payloadHex = ethers.solidityPacked(
     ["string", "address", "uint256", "string"], // Los tipos de datos
-    ["registerPOST", CFP_FACTORY_ADDRESS, 0, name], // Los valores
+    ["registerPOST", CFP_FACTORY_ADDRESS, 0, name.trim()], // Los valores
   );
   //este mensaje tiene solo el address del pibe, no hace falta hacer tanto bochinche
   const messageBytes = ethers.getBytes(payloadHex);
@@ -93,16 +93,19 @@ export async function register(req, res) {
     });
   }
   try {
-    // 3. Guardar los cambios en SQLite
-    if (usuarioExistente && usuarioExistente.status === "archived") {
+    let status = 'pending';
+    let isRegistered = await factoryContract.isRegistered(address);
+    if (isRegistered) status = "registered";
+    let isAuthorized = await factoryContract.isAuthorized(address);
+    if (isAuthorized) status = 'authorized'
+
+    if (usuarioExistente) {
       // Caso: Re-registro de una cuenta archivada
-      await updateRegistrationsDb(db, address, name);
+      await updateRegistrationsDb(db, address, name, status);
     } else {
       // Caso: Cuenta completamente nueva
-      await insertRegistrationsDb(db, address, name);
+      await insertRegistrationsDb(db, address, name, status);
     }
-
-    let status = usuarioExistente ? usuarioExistente.status : "pending";
 
     res.status(200).json({
       id: "OK",
@@ -171,7 +174,7 @@ export async function registrationsGet(req, res) {
         status: "registered",
       });
     }
-    if (!isRegistered && factoryContract.createdByCount(address)) {
+    if (!isRegistered && (await factoryContract.createdByCount(address))) {
       //aca significa que el pibe llego a estar registraod y lo baneraon
       return res.status(200).json({
         id: "OK",
@@ -188,13 +191,13 @@ export async function registrationsGet(req, res) {
 
 export async function registrationsPatch(req, res) {
   const db = getDb();
-  let address = req.params.address;
+  let address = req.params.address.toLowerCase();
   let signature = req.body.signature;
   let newName = req.body.name.trim();
 
   const registration = await getRegistrationsDb(db, address);
   if (registration) {
-    //ya esta en la bd    
+    //ya esta en la bd
     const payloadHex = ethers.solidityPacked(
       ["string", "address", "uint256", "string"],
       [PATCH_PREFIX, CFP_FACTORY_ADDRESS, registration.nonce, newName],
@@ -210,7 +213,7 @@ export async function registrationsPatch(req, res) {
         message: ERROR_REGISTRY["INVALID_SIGNATURE"].message,
       });
     }
-    if (msgSignerAddress !== address) {
+    if (msgSignerAddress.toLowerCase() !== address) {
       return res.status(ERROR_REGISTRY["INVALID_SIGNATURE"].status).json({
         id: "INVALID_SIGNATURE",
         message: ERROR_REGISTRY["INVALID_SIGNATURE"].message,
@@ -233,6 +236,11 @@ export async function registrationsPatch(req, res) {
 export async function getAdminNonce(req, res) {
   const db = getDb();
   const admin = await getRegistrationsDb(db, CFP_ADMIN_ADDRESS);
+  if (!admin) {
+    return res
+      .status(500)
+      .json({ id: "ADMIN_NOT_FOUND", message: "Admin not found" });
+  }
   return res.status(200).json({
     id: "OK",
     message: "OK",
@@ -246,8 +254,8 @@ export async function authorize(req, res) {
   const db = getDb();
   let admin = await getRegistrationsDb(db, CFP_ADMIN_ADDRESS);
   const nonceAdmin = admin.nonce;
-  console.log(nonceAdmin);
-  
+  // console.log(nonceAdmin);
+
   const payloadHex = ethers.solidityPacked(
     ["string", "address", "uint256", "address"],
     [AUTHORIZE_PREFIX, CFP_FACTORY_ADDRESS, nonceAdmin, address],
@@ -263,7 +271,7 @@ export async function authorize(req, res) {
       message: ERROR_REGISTRY["INVALID_SIGNATURE"].message,
     });
   }
-  if (msgSignerAddress !== CFP_ADMIN_ADDRESS) {
+  if (msgSignerAddress.toLowerCase() !== CFP_ADMIN_ADDRESS) {
     return res.status(ERROR_REGISTRY["INVALID_SIGNATURE"].status).json({
       id: "INVALID_SIGNATURE",
       message: ERROR_REGISTRY["INVALID_SIGNATURE"].message,
@@ -271,15 +279,15 @@ export async function authorize(req, res) {
   }
 
   try {
-    const tx = await factoryContract.authorize(db, address);
+    const tx = await factoryContract.authorize(address);
     await tx.wait();
   } catch (error) {
     console.error(error);
   }
 
   try {
-    await authorizeRegistrationsDb(address);
-    await incrementNonceRegistrationsDb(CFP_ADMIN_ADDRESS);
+    await authorizeRegistrationsDb(db,address);
+    await incrementNonceRegistrationsDb(db,CFP_ADMIN_ADDRESS);
   } catch (error) {
     console.error(error);
     return res.status(500).json({
@@ -315,7 +323,7 @@ export async function unauthorize(req, res) {
       message: ERROR_REGISTRY["INVALID_SIGNATURE"].message,
     });
   }
-  if (msgSignerAddress !== CFP_ADMIN_ADDRESS) {
+  if (msgSignerAddress.toLowerCase() !== CFP_ADMIN_ADDRESS) {
     return res.status(ERROR_REGISTRY["INVALID_SIGNATURE"].status).json({
       id: "INVALID_SIGNATURE",
       message: ERROR_REGISTRY["INVALID_SIGNATURE"].message,
@@ -323,7 +331,7 @@ export async function unauthorize(req, res) {
   }
 
   try {
-    const tx = await factoryContract.unauthorize(db, address);
+    const tx = await factoryContract.authorize(address);
     await tx.wait();
   } catch (error) {
     console.error(error);

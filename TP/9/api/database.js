@@ -67,13 +67,13 @@ async function configurarTablas(db) {
  * Actualiza un registro existente que estaba 'archived' (Re-registro)
  * Mantiene el nonce que ya tenía e incrementa tras procesar
  */
-export async function updateRegistrationsDb(db, address, nuevoNombre) {
+export async function updateRegistrationsDb(db, address, nuevoNombre, status) {
   const sql = `
     UPDATE registrations 
-    SET name = ?, status = 'pending' 
+    SET name = ?, status = ? 
     WHERE address = ?
   `;
-  await db.run(sql, [nuevoNombre, address]);
+  await db.run(sql, [nuevoNombre,status, address]);
 }
 export async function authorizeRegistrationsDb(db, address) {
   const sql = `
@@ -118,12 +118,20 @@ export async function getProposalsDb(db, callId, proposalId) {
 /**
  * Crea un nuevo registro desde cero (Primer registro, nonce = 1 por defecto en la tabla)
  */
-export async function insertRegistrationsDb(db, address, name) {
+export async function insertRegistrationsDb(db, address, name, status) {
   const sql = `
     INSERT INTO registrations (address, name, nonce, status) 
-    VALUES (?, ?, 1, 'pending')
+    VALUES (?, ?, 1, ?)
   `;
-  await db.run(sql, [address, name]);
+  await db.run(sql, [address, name, status]);
+}
+
+export async function insertRegistrationsRegisteredDb(db, address, status) {
+  const sql = `
+    INSERT INTO registrations (address, nonce, status) 
+    VALUES (?, 1,?)
+  `;
+  await db.run(sql, [address, status]);
 }
 export async function insertAdminRegistrationsDb(db, address) {
   const sql = `
@@ -134,7 +142,7 @@ export async function insertAdminRegistrationsDb(db, address) {
 }
 export async function incrementNonceRegistrationsDb(db, address) {
   const sql = `UPDATE registrations 
-      nonce = nonce + 1 
+      SET nonce = nonce + 1 
       WHERE address = ?
     `;
   await db.run(sql, [address]);

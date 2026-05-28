@@ -28,6 +28,7 @@ import {
   authorizeRegistrationsDb,
   unauthorizeRegistrationsDb,
   updateCallsStatusDb,
+  insertRegistrationsRegisteredDb,
 } from "./database.js";
 const app = express();
 const PORT = 5000;
@@ -109,6 +110,7 @@ app.get("/registrations/:address", validateAddressParam,registrationController.r
 app.patch(
   "/registrations/:address",
   validateHeader,
+  validateAddressParam,
   validateBytesName,
   registrationController.registrationsPatch,
 );
@@ -138,7 +140,7 @@ async function handle(evt, db) {
     let addressRegistred = evt.args[0];
     let registrationDb = await getRegistrationsDb(db,addressRegistred)
     if(!registrationDb){
-      await insertRegistrationsDb(db, addressRegistred);
+      await insertRegistrationsRegisteredDb(db, addressRegistred,'registered');
     }
     else{
       await updateRegistrationsStatusDb(db,addressRegistred,'registered')
