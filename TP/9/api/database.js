@@ -1,0 +1,170 @@
+import sqlite3 from "sqlite3";
+import { open } from "sqlite";
+
+let dbInstance = null;
+
+// Función para inicializar y guardar la conexión
+export async function initDb(dbPath) {
+  if (dbInstance) return dbInstance;
+
+  dbInstance = await open({
+    filename: dbPath,
+    driver: sqlite3.Database,
+  });
+
+  // Aquí llamas a tu función configurarTablas
+  await configurarTablas(dbInstance);
+
+  return dbInstance;
+}
+
+// Función para obtener la conexión desde otros archivos
+export function getDb() {
+  if (!dbInstance) {
+    throw new Error("La base de datos aún no ha sido inicializada");
+  }
+  return dbInstance;
+}
+
+async function configurarTablas(db) {
+  await db.exec(`
+    CREATE TABLE IF NOT EXISTS registrations (
+      address TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      nonce INTEGER NOT NULL DEFAULT 1,
+      status TEXT NOT NULL CHECK(status IN ('pending', 'registered', 'authorized', 'archived'))
+    );
+  `);
+
+  // NUEVA TABLA PARA LOS LLAMADOS (CALLS)
+  await db.exec(`
+    CREATE TABLE IF NOT EXISTS calls (
+      callId TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL,
+      status TEXT NOT NULL CHECK(status IN ('pending', 'created')),
+      cfp TEXT -- Aquí guardaremos la dirección del contrato cuando se despliegue (event listener)
+    );
+  `);
+  await db.exec(`
+    CREATE TABLE IF NOT EXISTS proposals (
+      proposalId TEXT PRIMARY KEY,
+      callId TEXT NOT NULL,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL,
+      proof TEXT NOT NULL, -- Guardaremos el objeto JSON completo de las pruebas como TEXT
+      status TEXT NOT NULL CHECK(status IN ('open', 'closed')),
+      FOREIGN KEY(callId) REFERENCES calls(callId)
+    );
+  `);
+  console.log("Tablas listas.");
+}
+
+// UTILSSS
+/**
+ * Actualiza un registro existente que estaba 'archived' (Re-registro)
+ * Mantiene el nonce que ya tenía e incrementa tras procesar
+ */
+export async function actualizarRegistroArchivado(db, address, nuevoNombre) {
+  const sql = `
+    UPDATE registrations 
+    SET name = ?, status = 'pending' 
+    WHERE address = ?
+  `;
+  await db.run(sql, [nuevoNombre, address]);
+}
+export async function autorizar(db, address) {
+  const sql = `
+    UPDATE registrations 
+    SET status = 'authorized' 
+    WHERE address = ?
+  `;
+  await db.run(sql, [address]);
+}
+
+export async function desautorizar(db, address) {
+  const sql = `
+    UPDATE registrations 
+    SET status = 'archived' 
+    WHERE address = ?
+  `;
+  await db.run(sql, [address]);
+}
+
+export async function crearLlamadoPendiente(db, callId, title, description) {
+  const sql = `
+    INSERT INTO calls (callId, title, description, status) 
+    VALUES (?, ?, ?, 'pending')
+  `;
+
+  try {
+    await db.run(sql, [callId, title, description]);
+  } catch (error) {
+    // Código de error de SQLite cuando se viola la restricción UNIQUE (Primary Key)
+    if (error.code === "SQLITE_CONSTRAINT") {
+      throw new Error("ALREADY_CREATED");
+    }
+    // Si es otro error de base de datos, lo lanzamos hacia arriba
+    throw error;
+  }
+}
+/**
+ * Busca un registro por su dirección
+ */
+export async function obtenerRegistro(db, address) {
+  const sql = `SELECT * FROM registrations WHERE address = ?`;
+  // db.get devuelve la fila como objeto o undefined si no existe
+  return await db.get(sql, [address]);
+}
+
+/**
+ * Crea un nuevo registro desde cero (Primer registro, nonce = 1 por defecto en la tabla)
+ */
+export async function insertarNuevoRegistro(db, address, name) {
+  const sql = `
+    INSERT INTO registrations (address, name, nonce, status) 
+    VALUES (?, ?, 1, 'pending')
+  `;
+  await db.run(sql, [address, name]);
+}
+export async function insertarAdmin(db, address, name) {
+  const sql = `
+    INSERT INTO registrations (address, name, nonce, status) 
+    VALUES (?, ?, 1, 'authorized')
+  `;
+  await db.run(sql, [address, name]);
+}
+export async function getCallById(db, callId) {
+  const sql = `SELECT * FROM calls WHERE callId = ?`;
+  const call = await db.get(sql, [callId]);
+}
+
+export async function insertProposal(
+  db,
+  proposal,
+  callId,
+  title,
+  description,
+  proof,
+) {
+  const sql = `
+      INSERT INTO proposals (proposalId, callId, title, description, proof, status) 
+      VALUES (?, ?, ?, ?, ?, 'open')
+    `;
+
+  await db.run(sql, [
+    proposal,
+    callId,
+    title.trim(),
+    description.trim(),
+    JSON.stringify(proof), // Guardamos el JSON de las pruebas como texto
+  ]);
+}
+
+export async function incrementNonce(db,name,address){
+    const sql = `UPDATE registrations 
+      SET name = ?, nonce = nonce + 1 
+      WHERE address = ?
+    `;
+    await db.run(sql,[name,address]);
+}
