@@ -91,6 +91,13 @@ export async function desautorizar(db, address) {
   await db.run(sql, [address]);
 }
 
+export async function eliminarRegistro(db, address) {
+  const sql = `
+    DELETE registrations  
+    WHERE address = ?
+  `;
+  await db.run(sql, [address]);
+}
 export async function crearLlamadoPendiente(db, callId, title, description) {
   const sql = `
     INSERT INTO calls (callId, title, description, status) 
@@ -162,6 +169,13 @@ export async function insertProposal(
 }
 
 export async function incrementNonce(db,name,address){
+    const sql = `UPDATE registrations 
+      SET name = ?, nonce = nonce + 1 
+      WHERE address = ?
+    `;
+    await db.run(sql,[name,address]);
+}
+export async function updateNameRegister(db,name,address){
     const sql = `UPDATE registrations 
       SET name = ?, nonce = nonce + 1 
       WHERE address = ?

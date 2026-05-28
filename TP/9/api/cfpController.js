@@ -14,7 +14,14 @@ import {
   validatePresenceRegister,
   validatePresenceRegisterProposal,
 } from "./middlewares.js";
-import { autorizar, getDb, incrementNonce } from "./database.js";
+import {
+  autorizar,
+  getDb,
+  incrementNonce,
+  desautorizar,
+  eliminarRegistro,
+  updateNameRegister,
+} from "./database.js";
 import {
   insertarNuevoRegistro,
   obtenerRegistro,
@@ -442,7 +449,7 @@ export async function registrationsPatch(req, res) {
         message: ERROR_REGISTRY["INVALID_SIGNATURE"].message,
       });
     }
-    await incrementNonce(db, newName, address);
+    await updateNameRegister(db, newName, address);
 
     return res.status(200).json({
       id: "OK",
@@ -550,8 +557,12 @@ export async function unauthorize(req, res) {
   }
 
   try {
-    await desautorizar(address);
-    await incrementNonce(CFP_ADMIN_ADDRESS);
+    if (factoryContract.createdByCount(address) > 0) {
+      await eliminarRegistro(db, address);
+    } else {
+      await desautorizar(db, address);
+    }
+    await incrementNonce(db,CFP_ADMIN_ADDRESS);
   } catch (error) {
     console.error(error);
   }

@@ -131,7 +131,7 @@ app.patch("/registrations/:address",validateHeader, validateBytesName, cfpContro
 app.get("/admin/nonce",cfpController.getAdminNonce);
 app.post("/authorize/:address",validateHeader, cfpController.authorize)
 app.post("/unauthorize/:address",validateHeader, cfpController.unauthorize)
-app.post("/verify-proof",validateHeader,cfp.verifyMerkel)
+app.post("/verify-proof",validateHeader,cfpController.verifyMerkel)
 app.get("/closing-time/:call_id", async (req, res) => {
   const callId = req.params.call_id;
 
@@ -269,8 +269,26 @@ app.get("/proposal-data/:call_id/:proposal", async (req, res) => {
 });
 
 
+function handle(evt){
+
+}
+async function polling(){
+  // ethers v6 — estrategia poll
+let lastBlock = await provider.getBlockNumber();
+while (true) {
+  await new Promise(r => setTimeout(r, 1000));
+  const currentBlock = await provider.getBlockNumber();
+  if (currentBlock > lastBlock) {
+    for (const evt of await factory.queryFilter("CreatorRegistered", lastBlock + 1, currentBlock)) //todos los eventos de creator registered entre el last block + 1 y el current
+      handle(evt);
+    lastBlock = currentBlock;
+  }
+}
+
+}
 app.listen(PORT, async () => {
   await initDb(CFP_DB_PATH)
+  await polling()
   console.log(`Contrato desplegado en: ${CFP_FACTORY_ADDRESS}`)
   console.log(`Mnemonic usado: "${CFP_MNEMONIC}"`)
   console.log(`Admin address: ${CFP_ADMIN_ADDRESS}`)  
