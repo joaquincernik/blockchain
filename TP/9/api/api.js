@@ -2,14 +2,12 @@ import express from "express";
 import path from "path";
 import fs from "fs";
 import { fileURLToPath } from "url";
-import { ethers, NonceManager } from "ethers";
+import { ethers } from "ethers";
 import {
   validateAddress,
   validateHeader,
   validateCallId,
-  validateProposalFormat,
   validatePresenceCreate,
-  validateIsoDate,
   validatePresenceRegister,
   validatePresenceRegisterProposal,
   validateBytesLengthDescription,
@@ -17,17 +15,18 @@ import {
   validateBytesName,
   validateFiles,
 } from "./middlewares.js";
-import sqlite3 from "sqlite3";
-import { open } from "sqlite";
-import * as cfpController from "./cfpController.js";
+import * as cfpController from "./controllers/cfpController.js";
+import * as registrationController from "./controllers/registrationController.js";
+import * as proposalController from "./controllers/proposalController.js";
+
 import {
   initDb,
-  insertarNuevoRegistro,
-  authorizeRegistrationDb,
-  unauthorizeRegistrationDb,
-  insertCfp,
-  obtenerRegistro,
-  updateRegistrationState
+  insertRegistrationsDb,
+  getRegistrationsDb,
+  updateRegistrationsStatusDb,
+  authorizeRegistrationsDb,
+  unauthorizeRegistrationsDb,
+  updateCallsStatusDb,
 } from "./database.js";
 const app = express();
 const PORT = 5000;
@@ -77,7 +76,7 @@ const factoryContract = new ethers.Contract(
   wallet,
 );
 
-// Rutas
+// Rutas de CFP --------------------------
 app.post(
   "/create",
   validateHeader,
@@ -87,16 +86,40 @@ app.post(
   validateBytesLengthDescription,
   cfpController.create,
 );
+app.get("/calls/:call_id", cfpController.callId);
+app.post("/verify-proof", validateHeader, cfpController.verifyMerkel);
+app.get("/closing-time/:call_id", cfpController.closingTime);
+app.get("/contract-address", cfpController.contractAddress);
+app.get("/contract-owner", cfpController.contractOwner);
+//---------------------------------------------------
 
+
+// Rutas de registration -----------------------------
 app.post(
   "/register",
   validateHeader,
   validatePresenceRegister,
   validateBytesName,
   validateAddress,
-  cfpController.register,
+  registrationController.register,
+);
+app.get("/authorized/:address", registrationController.authorizedAddress);
+app.get("/registrations/:address", registrationController.registrationsGet);
+app.patch(
+  "/registrations/:address",
+  validateHeader,
+  validateBytesName,
+  registrationController.registrationsPatch,
 );
 
+app.get("/admin/nonce", registrationController.getAdminNonce);
+app.post("/authorize/:address", validateHeader, registrationController.authorize);
+app.post("/unauthorize/:address", validateHeader, registrationController.unauthorize);
+//---------------------------------------------------------------------
+
+
+
+//rutas de proposal ----------------------------------------------
 app.post(
   "/register-proposal",
   validateHeader,
@@ -105,132 +128,30 @@ app.post(
   validateBytesLengthTitle,
   validateBytesLengthDescription,
   validateFiles,
-  cfpController.registerProposal,
+  proposalController.registerProposal,
 );
-
-app.get("/authorized/:address", async (req, res) => {
-  const address = req.params.address;
-
-  if (!ethers.isAddress(address)) {
-    return res.status(400).json({
-      id: "INVALID_ADDRESS",
-      message: "Dirección inválida",
-    });
-  }
-
-  try {
-    const tx = await factoryContract.isAuthorized(address);
-    res.status(200).json({
-      authorized: tx,
-    });
-  } catch (e) {
-    console.error(e);
-    return res.status(500).json({
-      id: "INTERNAL_ERROR",
-      message: "Error interno",
-    });
-  }
-});
-
-app.get("/calls/:call_id", cfpController.callId);
-app.get("/registrations/:address", cfpController.registrationsGet);
-app.patch(
-  "/registrations/:address",
-  validateHeader,
-  validateBytesName,
-  cfpController.registrationsPatch,
-);
-
-app.get("/admin/nonce", cfpController.getAdminNonce);
-app.post("/authorize/:address", validateHeader, cfpController.authorize);
-app.post("/unauthorize/:address", validateHeader, cfpController.unauthorize);
-app.post("/verify-proof", validateHeader, cfpController.verifyMerkel);
-app.get("/closing-time/:call_id", async (req, res) => {
-  const callId = req.params.call_id;
-
-  if (!ethers.isHexString(callId, 32))
-    return res.status(400).json({
-      id: "INVALID_CALLID",
-      message: "Identificador de llamado incorrecto",
-    });
-
-  try {
-    const cfp = await factoryContract.calls(callId);
-
-    if (cfp.creator === ethers.ZeroAddress) {
-      console.log(cfp.creator);
-      return res.status(404).json({
-        id: "CALLID_NOT_FOUND",
-        message: "El llamado no existe",
-      });
-    }
-    const cfpContract = new ethers.Contract(
-      cfp.cfp, // Dirección real del contrato CFP de este llamado
-      cfpABI, // El ABI de tu archivo CFP.sol
-      wallet,
-    );
-    const closingTime = await cfpContract.closingTime();
-
-    // Multiplicamos por 1000 porque JavaScript trabaja en milisegundos
-    const isoDateString = new Date(Number(closingTime) * 1000).toISOString();
-
-    res.status(200).json({
-      closingTime: isoDateString,
-    });
-  } catch (error) {
-    console.error(error);
-    return res.status(500).json({
-      id: "INTERNAL_ERROR",
-      message: "Error interno",
-    });
-  }
-});
-
-app.get("/contract-address", async (req, res) => {
-  res.status(200).json({
-    address: factoryContract.target,
-  });
-});
-
-app.get("/contract-owner", async (req, res) => {
-  try {
-    const ownerAddress = await factoryContract.owner();
-
-    return res.status(200).json({
-      address: ownerAddress,
-    });
-  } catch (error) {
-    console.error(error);
-    return res.status(500).json({
-      id: "INTERNAL_ERROR",
-      message: "Error interno del servidor",
-    });
-  }
-});
-
 app.get("/proposal-data/:call_id/:proposal", cfpController.proposalData);
 
 async function handle(evt, db) {
   if (evt.eventName == "CreatorRegistered") {
     let addressRegistred = evt.args[0];
-    let registrationDb = await obtenerRegistro(db,addressRegistred)
+    let registrationDb = await getRegistrationsDb(db,addressRegistred)
     if(!registrationDb){
-
-      await insertarNuevoRegistro(db, addressRegistred);
+      await insertRegistrationsDb(db, addressRegistred);
     }
     else{
-      await updateRegistrationState(db,addressRegistred,'registered')
+      await updateRegistrationsStatusDb(db,addressRegistred,'registered')
     }
   } else if (evt.eventName == "CreatorAuthorized") {
     let addressAuthorized = evt.args[0];
-    await authorizeRegistrationDb(db, addressAuthorized);
+    await authorizeRegistrationsDb(db, addressAuthorized);
   } else if (evt.eventName == "CreatorUnauthorized") {
     let addressAuthorized = evt.args[0];
-    await unauthorizeRegistrationDb(db, addressAuthorized);
+    await unauthorizeRegistrationsDb(db, addressAuthorized);
   }
    else if (evt.eventName == "CFPCreated") {
     let callId = evt.args[1];
-    await insertCfp(db, callId);
+    await updateCallsStatusDb(db, callId);
   }
 }
 async function polling(db) {
@@ -260,14 +181,4 @@ app.listen(PORT, async () => {
   polling(db).catch(err => console.error("Error crítico en el polling:", err));
 });
 
-function isIsoDate(str) {
-  const isoRegex =
-    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?(Z|[+-]\d{2}:\d{2})$/;
-  if (!isoRegex.test(str)) return false;
 
-  const date = new Date(str);
-
-  // Para verificar que la fecha sea real (ej: que no hayan puesto 31 de febrero),
-  // comparamos el valor numérico del tiempo. Si es una fecha inválida, da NaN.
-  return !isNaN(date.getTime());
-}
