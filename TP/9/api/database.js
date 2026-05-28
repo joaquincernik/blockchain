@@ -4,7 +4,7 @@ import { open } from "sqlite";
 let dbInstance = null;
 
 // Función para inicializar y guardar la conexión
-export async function initDb(dbPath) {
+export async function initDb(dbPath, adminAddress) {
   if (dbInstance) return dbInstance;
 
   dbInstance = await open({
@@ -14,6 +14,8 @@ export async function initDb(dbPath) {
 
   // Aquí llamas a tu función configurarTablas
   await configurarTablas(dbInstance);
+  const adminDB = await getRegistrationsDb(dbInstance, adminAddress);
+  if (!adminDB) await insertAdminRegistrationsDb(dbInstance, adminAddress); //crea el admin el la db
 
   return dbInstance;
 }
@@ -98,6 +100,62 @@ export async function deleteRegistrationsDb(db, address) {
   `;
   await db.run(sql, [address]);
 }
+
+/**
+ * Busca un registro por su dirección
+ */
+export async function getRegistrationsDb(db, address) {
+  const sql = `SELECT * FROM registrations WHERE address = ?`;
+  // db.get devuelve la fila como objeto o undefined si no existe
+  return await db.get(sql, [address]);
+}
+export async function getProposalsDb(db, callId, proposalId) {
+  const sql = `SELECT * FROM proposal WHERE proposal = ? AND callId = ?`;
+  // db.get devuelve la fila como objeto o undefined si no existe
+  return await db.get(sql, [proposalId, callId]);
+}
+
+/**
+ * Crea un nuevo registro desde cero (Primer registro, nonce = 1 por defecto en la tabla)
+ */
+export async function insertRegistrationsDb(db, address, name) {
+  const sql = `
+    INSERT INTO registrations (address, name, nonce, status) 
+    VALUES (?, ?, 1, 'pending')
+  `;
+  await db.run(sql, [address, name]);
+}
+export async function insertAdminRegistrationsDb(db, address) {
+  const sql = `
+    INSERT INTO registrations (address,nonce, status) 
+    VALUES (?, 1, 'pending')
+  `;
+  await db.run(sql, [address]);
+}
+export async function incrementNonceRegistrationsDb(db, address) {
+  const sql = `UPDATE registrations 
+      nonce = nonce + 1 
+      WHERE address = ?
+    `;
+  await db.run(sql, [address]);
+}
+
+export async function updateRegistrationsStatusDb(db, address, status) {
+  const sql = `UPDATE registrations 
+      SET status = ? 
+      WHERE address = ?
+    `;
+  await db.run(sql, [status, address]);
+}
+export async function updateNameRegistrationsDb(db, name, address) {
+  const sql = `UPDATE registrations 
+      SET name = ?, nonce = nonce + 1 
+      WHERE address = ?
+    `;
+  await db.run(sql, [name, address]);
+}
+
+//Funciones de CALLS ---------------------------------
 export async function insertCallsDb(db, callId, title, description) {
   const sql = `
     INSERT INTO calls (callId, title, description, status) 
@@ -118,16 +176,14 @@ export async function insertCallsDb(db, callId, title, description) {
 
 export async function updateCallsStatusDb(db, callId) {
   let sql;
-  if(getCallsDb(db, callId)){
+  if (getCallsDb(db, callId)) {
     let existingCall = getCallsDb(db, callId);
-     sql = `UPDATE calls 
+    sql = `UPDATE calls 
       SET status = 'created' 
       WHERE callId = ?
     `;
-
-  }
-  else{
-     sql = `
+  } else {
+    sql = `
       INSERT INTO calls (callId) 
       VALUES (?,'created')
     `;
@@ -136,43 +192,14 @@ export async function updateCallsStatusDb(db, callId) {
   await db.run(sql, [callId]);
 }
 
-/**
- * Busca un registro por su dirección
- */
-export async function getRegistrationsDb(db, address) {
-  const sql = `SELECT * FROM registrations WHERE address = ?`;
-  // db.get devuelve la fila como objeto o undefined si no existe
-  return await db.get(sql, [address]);
-}
-export async function getProposalsDb(db, callId, proposalId) {
-  const sql = `SELECT * FROM proposal WHERE proposal = ? AND callId = ?`;
-  // db.get devuelve la fila como objeto o undefined si no existe
-  return await db.get(sql, [proposalId,callId]);
-}
-
-/**
- * Crea un nuevo registro desde cero (Primer registro, nonce = 1 por defecto en la tabla)
- */
-export async function insertRegistrationsDb(db, address, name) {
-  const sql = `
-    INSERT INTO registrations (address, name, nonce, status) 
-    VALUES (?, ?, 1, 'pending')
-  `;
-  await db.run(sql, [address, name]);
-}
-export async function insertAdminRegistrationsDb(db, address, name) {
-  const sql = `
-    INSERT INTO registrations (address, name, nonce, status) 
-    VALUES (?, ?, 1, 'authorized')
-  `;
-  await db.run(sql, [address, name]);
-}
 export async function getCallsDb(db, callId) {
   const sql = `SELECT * FROM calls WHERE callId = ?`;
   const call = await db.get(sql, [callId]);
   return call;
 }
+//---------------------------------------------
 
+//Funciones de propoasl ----------------------------
 export async function insertProposalsDb(
   db,
   proposal,
@@ -193,27 +220,4 @@ export async function insertProposalsDb(
     description.trim(),
     JSON.stringify(proof), // Guardamos el JSON de las pruebas como texto
   ]);
-}
-
-export async function incrementNonceRegistrationsDb(db, name, address) {
-  const sql = `UPDATE registrations 
-      SET name = ?, nonce = nonce + 1 
-      WHERE address = ?
-    `;
-  await db.run(sql, [name, address]);
-}
-
-export async function updateRegistrationsStatusDb(db, address, status) {
-  const sql = `UPDATE registrations 
-      SET status = ? 
-      WHERE address = ?
-    `;
-  await db.run(sql, [status,address]);
-}
-export async function updateNameRegistrationsDb(db, name, address) {
-  const sql = `UPDATE registrations 
-      SET name = ?, nonce = nonce + 1 
-      WHERE address = ?
-    `;
-  await db.run(sql, [name, address]);
 }

@@ -18,7 +18,7 @@ import { ERROR_REGISTRY } from "../errors.js";
 const urlNodo = "http://127.0.0.1:8545";
 
 const REGISTER_PREFIX = "registerPOST";
-const PATCH_PREFIX = "registrationPATCH";
+const PATCH_PREFIX = "registrationsPATCH";
 const AUTHORIZE_PREFIX = "authorizePOST";
 const UNAUTHORIZE_PREFIX = "unauthorizePOST";
 
@@ -192,9 +192,11 @@ export async function registrationsPatch(req, res) {
   let signature = req.body.signature;
   let newName = req.body.name.trim();
 
-  const registration = getRegistrationsDb(db, address);
+  const registration = await getRegistrationsDb(db, address);
   if (registration) {
     //ya esta en la bd
+    console.log("aaa" + registration.nonce);
+    
     const payloadHex = ethers.solidityPacked(
       ["string", "address", "uint256", "string"],
       [PATCH_PREFIX, CFP_FACTORY_ADDRESS, registration.nonce, newName],
@@ -245,7 +247,10 @@ export async function authorize(req, res) {
   const signature = req.body.signature;
   const address = req.params.address;
   const db = getDb();
-  const nonceAdmin = await getRegistrationsDb((db, CFP_ADMIN_ADDRESS)).nonce;
+  let admin = await getRegistrationsDb(db, CFP_ADMIN_ADDRESS);
+  const nonceAdmin = admin.nonce;
+  console.log(nonceAdmin);
+  
   const payloadHex = ethers.solidityPacked(
     ["string", "address", "uint256", "address"],
     [AUTHORIZE_PREFIX, CFP_FACTORY_ADDRESS, nonceAdmin, address],
@@ -270,7 +275,7 @@ export async function authorize(req, res) {
   }
 
   try {
-    const tx = await factoryContract.authorize(address);
+    const tx = await factoryContract.authorize(db, address);
     await tx.wait();
   } catch (error) {
     console.error(error);
@@ -293,7 +298,8 @@ export async function unauthorize(req, res) {
   const signature = req.body.signature;
   const address = req.params.address;
   const db = getDb();
-  const nonceAdmin = await getRegistrationsDb((db, CFP_ADMIN_ADDRESS)).nonce;
+  let admin = await getRegistrationsDb(db, CFP_ADMIN_ADDRESS);
+  const nonceAdmin = admin.nonce;
   const payloadHex = ethers.solidityPacked(
     ["string", "address", "uint256", "address"],
     [UNAUTHORIZE_PREFIX, CFP_FACTORY_ADDRESS, nonceAdmin, address],
@@ -318,7 +324,7 @@ export async function unauthorize(req, res) {
   }
 
   try {
-    const tx = await factoryContract.unauthorize(address);
+    const tx = await factoryContract.unauthorize(db, address);
     await tx.wait();
   } catch (error) {
     console.error(error);

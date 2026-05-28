@@ -14,6 +14,7 @@ import {
   validateBytesLengthTitle,
   validateBytesName,
   validateFiles,
+  validateAddressParam,
 } from "./middlewares.js";
 import * as cfpController from "./controllers/cfpController.js";
 import * as registrationController from "./controllers/registrationController.js";
@@ -103,8 +104,8 @@ app.post(
   validateAddress,
   registrationController.register,
 );
-app.get("/authorized/:address", registrationController.authorizedAddress);
-app.get("/registrations/:address", registrationController.registrationsGet);
+app.get("/authorized/:address",validateAddressParam, registrationController.authorizedAddress);
+app.get("/registrations/:address", validateAddressParam,registrationController.registrationsGet);
 app.patch(
   "/registrations/:address",
   validateHeader,
@@ -113,8 +114,8 @@ app.patch(
 );
 
 app.get("/admin/nonce", registrationController.getAdminNonce);
-app.post("/authorize/:address", validateHeader, registrationController.authorize);
-app.post("/unauthorize/:address", validateHeader, registrationController.unauthorize);
+app.post("/authorize/:address", validateHeader, validateAddressParam,registrationController.authorize);
+app.post("/unauthorize/:address", validateHeader,validateAddressParam, registrationController.unauthorize);
 //---------------------------------------------------------------------
 
 
@@ -172,7 +173,7 @@ async function polling(db) {
   }
 }
 app.listen(PORT, async () => {
-  const db = await initDb(CFP_DB_PATH);
+  const db = await initDb(CFP_DB_PATH, CFP_ADMIN_ADDRESS);
   console.log(`Contrato desplegado en: ${CFP_FACTORY_ADDRESS}`);
   console.log(`Mnemonic usado: "${CFP_MNEMONIC}"`);
   console.log(`Admin address: ${CFP_ADMIN_ADDRESS}`);

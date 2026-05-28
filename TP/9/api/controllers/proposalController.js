@@ -3,10 +3,7 @@ import fs from "fs";
 import { fileURLToPath } from "url";
 import { MerkleTree } from "merkletreejs";
 import { ethers } from "ethers";
-import {
-  getDb,
-  insertProposalsDb,
-} from "../database.js";
+import { getDb, insertProposalsDb } from "../database.js";
 import { ERROR_REGISTRY } from "../errors.js";
 
 const urlNodo = "http://127.0.0.1:8545";
@@ -53,7 +50,7 @@ export async function registerProposal(req, res) {
   try {
     const titleHash = ethers.keccak256(ethers.toUtf8Bytes(title.trim()));
     const descriptionHash = ethers.keccak256(
-      ethers.toUtf8Bytes(description.trim()),
+      ethers.toUtf8Bytes((description ?? "").trim()),
     );
 
     let hojas = [callId, titleHash, descriptionHash, ...files];

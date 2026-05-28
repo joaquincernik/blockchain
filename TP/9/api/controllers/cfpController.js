@@ -54,7 +54,7 @@ export async function create(req, res) {
   let callIdCorrecto = ethers.keccak256(
     ethers.encodeRlp([
       ethers.toUtf8Bytes(title.trim()),
-      ethers.toUtf8Bytes(description.trim()),
+      ethers.toUtf8Bytes((description ?? "").trim()),
     ]),
   );
 
@@ -159,9 +159,9 @@ export async function verifyMerkel(req, res) {
   }
 
   if (proof.length > 7) {
-    return res.status(ERROR_REGISTRY["INVALID_REQUEST"].status).json({
-      id: "INVALID_REQUEST",
-      message: ERROR_REGISTRY["INVALID_REQUEST"].message,
+    return res.status(ERROR_REGISTRY["PROOF_TOO_LONG"].status).json({
+      id: "PROOF_TOO_LONG",
+      message: ERROR_REGISTRY["PROOF_TOO_LONG"].message,
     });
   }
 
@@ -267,9 +267,10 @@ export async function proposalData(req, res) {
       const titleHash = ethers
         .keccak256(ethers.toUtf8Bytes(proposalDb.title.trim()))
         .toLowerCase();
-      const descHash = ethers
-        .keccak256(ethers.toUtf8Bytes(proposalDb.description.trim()))
-        .toLowerCase();
+      let descHash = '';
+      if(proposalDb.description)
+        descHash.keccak256(ethers.toUtf8Bytes(proposalDb.description.trim())).toLowerCase();
+      
       res.status(200).json({
         blockNumber,
         sender,
@@ -280,7 +281,7 @@ export async function proposalData(req, res) {
         title: proposalDb.title,
         titleHash,
         description: proposalDb.description,
-        descriptionHash,
+        descHash ,
       });
     }
     // no esta en la db

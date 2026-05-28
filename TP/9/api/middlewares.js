@@ -12,6 +12,17 @@ export const validateAddress = (req, res, next) => {
   next(); // Si está todo bien, pasa al siguiente bloque
 };
 
+export const validateAddressParam = (req, res, next) => {
+  const address = req.params.address;
+  if (!ethers.isAddress(address)) {
+    return res.status(400).json({
+      id: "INVALID_ADDRESS",
+      message: "Dirección inválida",
+    });
+  }
+  next(); // Si está todo bien, pasa al siguiente bloque
+};
+
 export const validateHeader = (req, res, next) => {
   //check de la cabecera
   if (!req.is("application/json"))
@@ -52,7 +63,7 @@ export const validatePresenceCreate = (req, res, next) => {
   if (
     req.body.callId == undefined ||
     req.body.title == undefined ||
-    req.body.signature == undefined
+    req.body.signature == undefined 
   )
     return res.status(ERROR_REGISTRY["MISSING_FIELD"].status).json({
       id: "MISSING_FIELD",
@@ -112,6 +123,11 @@ export const validatePresenceRegisterProposal = (req, res, next) => {
 export const validateBytesLengthTitle = (req, res, next) => {
   // check de que esten los datos
 
+  if (!req.body.title)
+    return res
+      .status(400)
+      .json({ id: "MISSING_FIELD", message: "Campo requerido ausente" });
+
   if (req.body.title.trim().length == 0) {
     return res.status(ERROR_REGISTRY["INVALID_TITLE"].status).json({
       id: "INVALID_TITLE",
@@ -129,11 +145,13 @@ export const validateBytesLengthTitle = (req, res, next) => {
 
 export const validateBytesLengthDescription = (req, res, next) => {
   // check de que esten los datos
-  if (Buffer.byteLength(req.body.description.trim(), "utf-8") > 4096)
-    return res.status(ERROR_REGISTRY["DESCRIPTION_TOO_LONG"].status).json({
-      id: "DESCRIPTION_TOO_LONG",
-      message: ERROR_REGISTRY["DESCRIPTION_TOO_LONG"].message,
-    });
+  if (req.body.description) {
+    if (Buffer.byteLength(req.body.description.trim(), "utf-8") > 4096)
+      return res.status(ERROR_REGISTRY["DESCRIPTION_TOO_LONG"].status).json({
+        id: "DESCRIPTION_TOO_LONG",
+        message: ERROR_REGISTRY["DESCRIPTION_TOO_LONG"].message,
+      });
+  }
 
   next(); // Si está todo bien, pasa al siguiente bloque
 };
@@ -157,7 +175,7 @@ export const validateBytesName = (req, res, next) => {
 };
 
 export const validateFiles = (req, res, next) => {
-  const { files } = req.body.files;
+  const files = req.body.files;
   if (files.length > 125)
     return res.status(ERROR_REGISTRY["TOO_MANY_FILES"].status).json({
       id: "TOO_MANY_FILES",
