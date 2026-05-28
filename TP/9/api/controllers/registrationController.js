@@ -14,6 +14,8 @@ import {
   incrementNonceRegistrationsDb,
 } from "../database.js";
 import { ERROR_REGISTRY } from "../errors.js";
+import { factoryContract } from "../api.js";
+
 
 const urlNodo = "http://127.0.0.1:8545";
 
@@ -36,7 +38,7 @@ const abiPath = path.join(__dirname, FACTORY_ABI_ADDRESS);
 const artifactRaw = fs.readFileSync(abiPath, "utf8");
 const artifactJson = JSON.parse(artifactRaw);
 const factoryABI = artifactJson.abi;
-
+/*
 const provider = new ethers.JsonRpcProvider(urlNodo, null, {
   cacheTimeout: -1,
 });
@@ -48,7 +50,7 @@ const factoryContract = new ethers.Contract(
   factoryABI,
   wallet,
 );
-
+*/
 export async function register(req, res) {
   const { address,signature } = req.body;
   let name = req.body.name;
@@ -280,7 +282,7 @@ export async function authorize(req, res) {
 
   try {
     const tx = await factoryContract.authorize(address);
-    await tx.wait();
+   // await tx.wait();
   } catch (error) {
     console.error(error);
   }
@@ -332,7 +334,7 @@ export async function unauthorize(req, res) {
 
   try {
     const tx = await factoryContract.authorize(address);
-    await tx.wait();
+  //  await tx.wait();
   } catch (error) {
     console.error(error);
     return res.status(500).json({

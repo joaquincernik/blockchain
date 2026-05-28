@@ -5,6 +5,8 @@ import { MerkleTree } from "merkletreejs";
 import { ethers } from "ethers";
 import { getDb, insertProposalsDb } from "../database.js";
 import { ERROR_REGISTRY } from "../errors.js";
+import { factoryContract } from "../api.js";
+
 
 const urlNodo = "http://127.0.0.1:8545";
 
@@ -28,7 +30,7 @@ const factoryABI = artifactJson.abi;
 const artifactRawCfp = fs.readFileSync(abiCfpPath, "utf8");
 const artifactJsonCfp = JSON.parse(artifactRawCfp);
 const cfpABI = artifactJsonCfp.abi;
-
+/*
 const provider = new ethers.JsonRpcProvider(urlNodo, null, {
   cacheTimeout: -1,
 });
@@ -40,7 +42,7 @@ const factoryContract = new ethers.Contract(
   factoryABI,
   wallet,
 );
-
+*/
 export async function registerProposal(req, res) {
   const { callId, title, description, files } = req.body;
   let proposal;
@@ -80,7 +82,7 @@ export async function registerProposal(req, res) {
   }
   try {
     const tx = await factoryContract.registerProposal(callId, proposal);
-    await tx.wait();
+   // await tx.wait();
     await insertProposalsDb(db, proposal, callId, title, description, proofObject);
     res.status(201).json({
       id: "OK",

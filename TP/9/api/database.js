@@ -184,7 +184,7 @@ export async function insertCallsDb(db, callId, title, description) {
 
 export async function updateCallsStatusDb(db, callId) {
   let sql;
-  if (getCallsDb(db, callId)) {
+  if (await getCallsDb(db, callId)) {
     let existingCall = getCallsDb(db, callId);
     sql = `UPDATE calls 
       SET status = 'created' 

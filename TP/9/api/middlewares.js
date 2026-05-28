@@ -63,7 +63,7 @@ export const validatePresenceCreate = (req, res, next) => {
   if (
     req.body.callId == undefined ||
     req.body.title == undefined ||
-    req.body.signature == undefined 
+    req.body.signature == undefined || req.body.description == undefined
   )
     return res.status(ERROR_REGISTRY["MISSING_FIELD"].status).json({
       id: "MISSING_FIELD",
@@ -112,7 +112,23 @@ export const validatePresenceRegisterProposal = (req, res, next) => {
       .status(400)
       .json({ id: "MISSING_FIELD", message: "Campo requerido ausente" });
 
-  if (req.body.callId == undefined || req.body.title == undefined)
+  if (req.body.callId == undefined || req.body.title == undefined || req.body.files == undefined)
+    return res
+      .status(400)
+      .json({ id: "MISSING_FIELD", message: "Campo requerido ausente" });
+
+  next(); // Si está todo bien, pasa al siguiente bloque
+};
+
+
+export const validatePresenceRegistrationPatch = (req, res, next) => {
+  // check de que esten los datos
+  if (!req.body)
+    return res
+      .status(400)
+      .json({ id: "MISSING_FIELD", message: "Campo requerido ausente" });
+
+  if (req.body.signature == undefined || req.body.name == undefined )
     return res
       .status(400)
       .json({ id: "MISSING_FIELD", message: "Campo requerido ausente" });

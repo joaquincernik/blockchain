@@ -10,6 +10,8 @@ import {
   getProposalsDb,
 } from "../database.js";
 import { ERROR_REGISTRY } from "../errors.js";
+import { factoryContract } from "../api.js";
+
 
 const urlNodo = "http://127.0.0.1:8545";
 
@@ -36,7 +38,7 @@ const artifactRawCfp = fs.readFileSync(abiCfpPath, "utf8");
 const artifactJsonCfp = JSON.parse(artifactRawCfp);
 const cfpABI = artifactJsonCfp.abi;
 
-const provider = new ethers.JsonRpcProvider(urlNodo, null, {
+/*const provider = new ethers.JsonRpcProvider(urlNodo, null, {
   cacheTimeout: -1,
 });
 
@@ -46,7 +48,7 @@ const factoryContract = new ethers.Contract(
   CFP_FACTORY_ADDRESS,
   factoryABI,
   wallet,
-);
+);*/
 
 export async function create(req, res) {
   const { callId, title, description, signature } = req.body;
@@ -117,7 +119,7 @@ export async function callId(req, res) {
     });
 
   try {
-    let call = getCallsDb(db, callId);
+    let call = await getCallsDb(db, callId);
     if (!call) {
       return res.status(404).json({
         id: "CALLID_NOT_FOUND",
