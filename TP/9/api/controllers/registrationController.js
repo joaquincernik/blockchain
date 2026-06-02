@@ -74,7 +74,7 @@ export async function register(req, res) {
   }
   const payloadHex = ethers.solidityPacked(
     ["string", "address", "uint256", "string"], // Los tipos de datos
-    ["registerPOST", CFP_FACTORY_ADDRESS, 0, name.trim()], // Los valores
+    ["registerPOST", CFP_FACTORY_ADDRESS, 0, name], // Los valores
   );
   //este mensaje tiene solo el address del pibe, no hace falta hacer tanto bochinche
   const messageBytes = ethers.getBytes(payloadHex);
@@ -89,7 +89,7 @@ export async function register(req, res) {
     });
   }
   // el que firmo sea la misma address de el que esta pidiendo ser authorized
-  if (msgSignerAddress.toLowerCase() !== address.toLowerCase()) {
+  if (msgSignerAddress.toLowerCase() !== addressLower) {
     return res.status(ERROR_REGISTRY["INVALID_SIGNATURE"].status).json({
       id: "INVALID_SIGNATURE",
       message: ERROR_REGISTRY["INVALID_SIGNATURE"].message,

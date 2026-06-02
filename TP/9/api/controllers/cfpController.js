@@ -208,7 +208,8 @@ export async function verifyMerkel(req, res) {
     const leafHex = leaf.toLowerCase();
     const proofHex = proof.map((p) => p.toLowerCase());
 
-    const customHashFn = (data) =>
+    const isValid = verifyMerkleProofManual(proofHex, rootHex, leafHex)
+    /*const customHashFn = (data) =>
       Buffer.from(ethers.getBytes(ethers.keccak256(data)));
 
     const isValid = MerkleTree.verify(
@@ -217,7 +218,7 @@ export async function verifyMerkel(req, res) {
       rootHex,
       customHashFn,
       { sortPairs: true },
-    );
+    );*/
 
     return res.status(200).json({ id: "OK", message: "OK", valid: isValid });
   } catch (error) {
@@ -300,13 +301,10 @@ export async function proposalData(req, res) {
       });
     } else {
       let proof = JSON.parse(proposalDb.proof);
-      proof = Object.keys(proof);
-      const titleHash = ethers
-        .keccak256(ethers.toUtf8Bytes(proposalDb.title.trim()))
-        .toLowerCase();
+      const titleHash = ethers.keccak256(ethers.toUtf8Bytes(proposalDb.title.trim()));
       let descHash = '';
       if(proposalDb.description)
-        descHash = ethers.keccak256(ethers.toUtf8Bytes(proposalDb.description.trim())).toLowerCase();
+        descHash = ethers.keccak256(ethers.toUtf8Bytes(proposalDb.description.trim()));
       
       res.status(200).json({
         blockNumber,
@@ -391,4 +389,22 @@ export async function contractOwner(req, res) {
       message: "Error interno del servidor",
     });
   }
+}
+function verifyMerkleProofManual(proof, root, leaf) {
+  let current = leaf.toLowerCase();
+  const targetRoot = root.toLowerCase();
+
+  for (const sibling of proof) {
+    const s = sibling.toLowerCase();
+
+    // Ordenamiento de parejas idéntico al del contrato inteligente
+    const min = current < s ? current : s;
+    const max = current < s ? s : current;
+
+    // Recomputar el hash del nodo padre en este nivel
+    current = ethers.keccak256(min + max.slice(2));
+  }
+
+  // Si el camino nos llevó exactamente al hash raíz, la prueba es válida
+  return current === targetRoot;
 }
