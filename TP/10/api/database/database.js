@@ -1,0 +1,66 @@
+import sqlite3 from "sqlite3";
+import { open } from "sqlite";
+import * as registrationsRepository from "./repository/registrationsRepository.js";
+
+let dbInstance = null;
+
+// Función para inicializar y guardar la conexión
+export async function initDb(dbPath, adminAddress) {
+  if (dbInstance) return dbInstance;
+
+  dbInstance = await open({
+    filename: dbPath,
+    driver: sqlite3.Database,
+  });
+
+  // Aquí llamas a tu función configurarTablas
+  await configurarTablas(dbInstance);
+  const adminDB = await registrationsRepository.getRegistrationsDb(dbInstance, adminAddress);
+  if (!adminDB) await registrationsRepository.insertRegistrationsDb(dbInstance, adminAddress, "pending");
+
+  return dbInstance;
+}
+
+// Función para obtener la conexión desde otros archivos
+export function getDb() {
+  if (!dbInstance) {
+    throw new Error("La base de datos aún no ha sido inicializada");
+  }
+  return dbInstance;
+}
+
+async function configurarTablas(db) {
+  await db.exec(`
+    CREATE TABLE IF NOT EXISTS registrations (
+      address TEXT PRIMARY KEY,
+      name TEXT ,
+      nonce INTEGER NOT NULL DEFAULT 1,
+      status TEXT NOT NULL CHECK(status IN ('pending', 'registered', 'authorized', 'archived'))
+    );
+  `);
+
+  // NUEVA TABLA PARA LOS LLAMADOS (CALLS)
+  await db.exec(`
+    CREATE TABLE IF NOT EXISTS calls (
+      callId TEXT PRIMARY KEY,
+      title TEXT ,
+      description TEXT,
+      status TEXT NOT NULL CHECK(status IN ('pending', 'created')),
+      cfp TEXT -- Aquí guardaremos la dirección del contrato cuando se despliegue (event listener)
+    );
+  `);
+  await db.exec(`
+    CREATE TABLE IF NOT EXISTS proposals (
+      proposalId TEXT PRIMARY KEY,
+      callId TEXT NOT NULL,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL,
+      proof TEXT NOT NULL, -- Guardaremos el objeto JSON completo de las pruebas como TEXT
+      status TEXT NOT NULL CHECK(status IN ('open', 'closed')),
+      FOREIGN KEY(callId) REFERENCES calls(callId)
+    );
+  `);
+  console.log("Tablas listas.");
+}
+
+
