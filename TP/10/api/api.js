@@ -3,6 +3,7 @@ import path from "path";
 import fs from "fs";
 import { fileURLToPath } from "url";
 import { ethers } from "ethers";
+import cors from "cors";
 import {
   validateAddress,
   validateHeader,
@@ -26,6 +27,7 @@ import { initDb } from "./database/database.js";
 import * as callsRepository from "./database/repository/callsRepository.js";
 import * as registrationsRepository from "./database/repository/registrationsRepository.js";
 const app = express();
+app.use(cors());
 const PORT = 5000;
 
 const urlNodo = "http://127.0.0.1:8545";
