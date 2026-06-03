@@ -32,7 +32,9 @@ const urlNodo = "http://127.0.0.1:8545";
 
 //variables de entorno
 const CFP_FACTORY_ADDRESS = process.env.CFP_FACTORY_ADDRESS; //address DONDE FUE DESPLEGAFO LA FACT
+const CFP_MNEMONIC_ADMIN = process.env.CFP_MNEMONIC_ADMIN;
 const CFP_MNEMONIC = process.env.CFP_MNEMONIC;
+
 const CFP_ADMIN_ADDRESS = process.env.CFP_ADMIN_ADDRESS.toLowerCase();
 const CFP_DB_PATH = process.env.CFP_DB_PATH || "./database/cfp.db";
 
@@ -201,7 +203,7 @@ async function polling(db) {
 app.listen(PORT, async () => {
   const db = await initDb(CFP_DB_PATH, CFP_ADMIN_ADDRESS);
   console.log(`Contrato desplegado en: ${CFP_FACTORY_ADDRESS}`);
-  console.log(`Mnemonic usado: "${CFP_MNEMONIC}"`);
+  console.log(`Mnemonic usado para desplegar el contrato: "${CFP_MNEMONIC}"`);
   console.log(`Admin address: ${CFP_ADMIN_ADDRESS}`);
   console.log(`Base de datos conectada en: ${CFP_DB_PATH}`);
   console.log(`Servidor ejecutándose en http://localhost:${PORT}`);

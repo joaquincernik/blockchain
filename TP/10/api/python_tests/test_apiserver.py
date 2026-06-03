@@ -274,7 +274,7 @@ def get_w3() -> Web3:
 
 def get_factory_contract():
     """Retorna el contrato de fábrica y la cuenta owner para interacción directa."""
-    mnemonic = os.environ.get("CFP_MNEMONIC", "")
+    mnemonic = os.environ.get("CFP_MNEMONIC")
     factory_address = os.environ.get("CFP_FACTORY_ADDRESS", "")
     owner_account = w3.eth.account.from_mnemonic(mnemonic)
     factory_contract = w3.eth.contract(
@@ -286,14 +286,14 @@ def get_factory_contract():
 
 def get_funder_account():
     """Retorna la cuenta fondeadora (índice 1 del mnemonico, separada del owner)."""
-    mnemonic = os.environ.get("CFP_MNEMONIC", "")
+    mnemonic = os.environ.get("CFP_MNEMONIC")
     return w3.eth.account.from_mnemonic(mnemonic, account_path="m/44'/60'/0'/0/1")
 
 
 def get_admin_account():
-    """Retorna la cuenta del api_manager (índice 2 del mnemonico)."""
-    mnemonic = os.environ.get("CFP_MNEMONIC", "")
-    return w3.eth.account.from_mnemonic(mnemonic, account_path="m/44'/60'/0'/0/2")
+    """Retorna la cuenta del api_manager (índice 0 del mnemonic)."""
+    mnemonic = os.environ.get("CFP_MNEMONIC_ADMIN", "")
+    return w3.eth.account.from_mnemonic(mnemonic)
 
 
 @pytest.fixture(scope="session")
