@@ -40,17 +40,17 @@ const funder = ethers.HDNodeWallet
   )
   .connect(provider);
 
-console.log(`Deploying CFPFactory from ${deployer.address} on ${RPC_URL}...`);
-
-const factory = new ethers.ContractFactory(abi, bytecode, deployer);
-const contract = await factory.deploy();
-await contract.waitForDeployment();
-const address = await contract.getAddress();
-
-// Wallet.createRandom() genera criptográficamente una frase segura de 12 palabras
 const walletApi = ethers.Wallet.createRandom();
 const mnemonicApi = walletApi.mnemonic.phrase; // Las 12 palabras
 const adminAddress = walletApi.address; // Cuenta #0 (Administrador)
+
+console.log(`Deploying CFPFactory from ${deployer.address} on ${RPC_URL}...`);
+
+const factory = new ethers.ContractFactory(abi, bytecode, deployer);
+const contract = await factory.deploy(adminAddress);
+await contract.waitForDeployment();
+const address = await contract.getAddress();
+
 
 console.log(`\n[2] Transfiriendo 8000 ETH desde el nodo local hacia el Administrador...`);
 const fundTx = await funder.sendTransaction({

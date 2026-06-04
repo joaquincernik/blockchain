@@ -33,6 +33,7 @@ contract CFPFactory {
     address[] public creatorsList;
     address[] public pendingList;
 
+    address public admin;
     address owner_;
     // -----------------
 
@@ -62,6 +63,14 @@ contract CFPFactory {
         _;
     }
 
+    modifier accountNotAdmin(address sender) {
+        require(
+            sender != admin,
+            "El administrador no se puede registrar"
+        );
+        _;
+    }
+
     modifier onlyFactoryCreator() {
         require(
             msg.sender == owner_,
@@ -72,8 +81,9 @@ contract CFPFactory {
 
     //--------------------------
 
-    constructor() {
+    constructor(address adminAddress) {
         owner_ = msg.sender;
+        admin = adminAddress;
     }
 
     // Dirección del dueño de la factoría
@@ -184,7 +194,7 @@ contract CFPFactory {
      *  El registro queda en estado pendiente hasta que el dueño de la factoría lo autorice.
      *  Si ya se ha registrado, revierte con el mensaje "Ya se ha registrado"
      */
-    function register() public accountNotRegistered(msg.sender) {
+    function register() public accountNotRegistered(msg.sender) accountNotAdmin(msg.sender) {
         pendingList.push(msg.sender);
         accountMapping[msg.sender].status = AccountStatus.Pending;
         accountMapping[msg.sender].pendingIndex = pendingList.length;

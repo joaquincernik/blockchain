@@ -50,6 +50,13 @@ export async function register(req, res) {
   const db = getDb();
   const addressLower = address.toLowerCase();
 
+  if (addressLower === CFP_ADMIN_ADDRESS) {
+    return res.status(ERROR_REGISTRY["UNAUTHORIZED"].status).json({
+      id: "UNAUTHORIZED",
+      message: "El administrador no puede registrarse como creador",
+    });
+  }
+
   //primero chequeamos con la bd
   const usuarioExistente = await registrationsRepository.getRegistrationsDb(
     db,
@@ -57,16 +64,11 @@ export async function register(req, res) {
   );
 
   if (usuarioExistente) {
-    const estado = usuarioExistente.status;
-    // Si está 'archived', se permite el re-registro.
-
-    if (estado !== "archived") {
-      return res.status(ERROR_REGISTRY["ALREADY_IN_SYSTEM"].status).json({
-        id: "ALREADY_IN_SYSTEM",
-        message: ERROR_REGISTRY["ALREADY_IN_SYSTEM"].message,
-        status: estado,
-      });
-    }
+    return res.status(ERROR_REGISTRY["ALREADY_IN_SYSTEM"].status).json({
+      id: "ALREADY_IN_SYSTEM",
+      message: ERROR_REGISTRY["ALREADY_IN_SYSTEM"].message,
+      status: usuarioExistente.status,
+    });
   }
 
   const nonce = usuarioExistente ? usuarioExistente.nonce : 0; // si nunca se registor su nonce arranca en 0
@@ -107,23 +109,12 @@ export async function register(req, res) {
     let isAuthorized = await factoryContract.isAuthorized(addressLower);
     if (isAuthorized) status = "authorized";
 
-    if (usuarioExistente) {
-      // Caso: Re-registro de una cuenta archivada
-      await registrationsRepository.updateRegistrationsDb(
-        db,
-        addressLower,
-        name,
-        status,
-      );
-    } else {
-      // Caso: Cuenta completamente nueva
-      await registrationsRepository.insertRegistrationsDb(
+    await registrationsRepository.insertRegistrationsDb(
         db,
         addressLower,
         status,
         name,
       );
-    }
 
     res.status(200).json({
       id: "OK",
@@ -341,12 +332,6 @@ export async function authorize(req, res) {
 
   const target = await registrationsRepository.getRegistrationsDb(db, address);
   if (!target) {
-    return res.status(ERROR_REGISTRY["NOT_REGISTERED"].status).json({
-      id: "NOT_REGISTERED",
-      message: ERROR_REGISTRY["NOT_REGISTERED"].message,
-    });
-  }
-  if (target.status === "archived") {
     return res.status(ERROR_REGISTRY["NOT_REGISTERED"].status).json({
       id: "NOT_REGISTERED",
       message: ERROR_REGISTRY["NOT_REGISTERED"].message,

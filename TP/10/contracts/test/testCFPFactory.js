@@ -18,7 +18,7 @@ describe("CFP Factory", function () {
 
     before(async function () {
       const Factory = await ethers.getContractFactory("CFPFactory");
-      factory = await Factory.deploy();
+      factory = await Factory.deploy(accounts[1].address);
     });
 
     it("debe tener el dueño correcto", async () => {
@@ -40,7 +40,7 @@ describe("CFP Factory", function () {
 
     before(async function () {
       const Factory = await ethers.getContractFactory("CFPFactory");
-      factory = await Factory.deploy();
+      factory = await Factory.deploy(accounts[1].address);
     });
 
     it("debe permitir el registro de creadores", async () => {
@@ -52,10 +52,10 @@ describe("CFP Factory", function () {
 
     it("debe emitir el evento CreatorRegistered al registrarse", async () => {
       const Factory = await ethers.getContractFactory("CFPFactory");
-      const f = await Factory.deploy();
-      await expect(f.connect(accounts[1]).register())
+      const f = await Factory.deploy(accounts[1].address);
+      await expect(f.connect(accounts[0]).register())
         .to.emit(f, "CreatorRegistered")
-        .withArgs(accounts[1].address);
+        .withArgs(accounts[0].address);
     });
 
     it("debe rechazar el registro de una cuenta ya registrada", async () => {
@@ -141,7 +141,7 @@ describe("CFP Factory", function () {
 
     it("debe emitir el evento CreatorAuthorized al autorizar", async () => {
       const Factory = await ethers.getContractFactory("CFPFactory");
-      const f = await Factory.deploy();
+      const f = await Factory.deploy(accounts[1].address);
       await expect(f.authorize(accounts[1].address))
         .to.emit(f, "CreatorAuthorized")
         .withArgs(accounts[1].address);
@@ -149,7 +149,7 @@ describe("CFP Factory", function () {
 
     it("debe emitir el evento CreatorUnauthorized al desautorizar", async () => {
       const Factory = await ethers.getContractFactory("CFPFactory");
-      const f = await Factory.deploy();
+      const f = await Factory.deploy(accounts[1].address);
       await f.authorize(accounts[1].address);
       await expect(f.unauthorize(accounts[1].address))
         .to.emit(f, "CreatorUnauthorized")
@@ -201,7 +201,7 @@ describe("CFP Factory", function () {
 
     it("debe emitir el evento CFPCreated al crear con create()", async () => {
       const Factory = await ethers.getContractFactory("CFPFactory");
-      const f = await Factory.deploy();
+      const f = await Factory.deploy(accounts[1].address);
       await f.authorize(accounts[0].address);
       const latestBlock = await ethers.provider.getBlock("latest");
       const ct = latestBlock.timestamp + 2000;
@@ -231,7 +231,7 @@ describe("CFP Factory", function () {
 
     it("debe emitir el evento CFPCreated al crear con createFor()", async () => {
       const Factory = await ethers.getContractFactory("CFPFactory");
-      const f = await Factory.deploy();
+      const f = await Factory.deploy(accounts[1].address);
       await f.authorize(accounts[1].address);
       const latestBlock = await ethers.provider.getBlock("latest");
       const ct = latestBlock.timestamp + 2000;
@@ -368,7 +368,7 @@ describe("CFP Factory", function () {
   describe("Desautorización de creadores pendientes", function () {
     it("debe quitar de la lista de pendientes al desautorizar un creador pendiente", async () => {
       const Factory = await ethers.getContractFactory("CFPFactory");
-      const factory = await Factory.deploy();
+      const factory = await Factory.deploy(accounts[1].address);
 
       await factory.connect(accounts[0]).register();
       expect(await factory.isRegistered(accounts[0].address)).to.be.true;

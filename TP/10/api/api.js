@@ -60,13 +60,12 @@ const artifactRawCfp = fs.readFileSync(abiCfpPath, "utf8"); // Lee el archivo co
 const artifactJsonCfp = JSON.parse(artifactRawCfp); // Lo transforma en un objeto JS
 const cfpABI = artifactJsonCfp.abi; // abi
 
-
 //para las nuevas firmas
 export const domain = {
   name: "CFP API",
   version: "1",
   chainId: 31337,
-  verifyingContract: CFP_FACTORY_ADDRESS
+  verifyingContract: CFP_FACTORY_ADDRESS,
 };
 app.use(express.json());
 //app.use(express.urlencoded({ extended: true }));
@@ -106,9 +105,26 @@ app.get("/closing-time/:call_id", cfpController.closingTime);
 app.get("/contract-address", cfpController.contractAddress);
 app.get("/contract-abi", (req, res) => {
   res.status(200).json({
-    factoryABI
+    factoryABI,
   });
 }); // NEWWWW
+app.get("/fonder/:address", validateAddressParam, async (req, res) => {
+  try {
+    const tx = await wallet.sendTransaction({
+      to: req.params.address.toLowerCase(),
+      value: ethers.parseEther("100.0"),
+    });
+    let recibo = await tx.wait();
+    res.status(200).json({
+      recibo,
+    });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({
+      id: "INTERNAL ERROR",
+    });
+  }
+});
 
 app.get("/contract-owner", cfpController.contractOwner);
 //---------------------------------------------------
@@ -132,10 +148,7 @@ app.get(
   validateAddressParam,
   registrationController.registrationsGet,
 );
-app.get(
-  "/registrations",
-  registrationController.registrationsGetAll,
-);
+app.get("/registrations", registrationController.registrationsGetAll);
 app.patch(
   "/registrations/:address",
   validateHeader,
@@ -207,7 +220,7 @@ async function handle(evt, db) {
       await registrationsRepository.updateRegistrationsStatusDb(
         db,
         addressAuthorized,
-        "archived",
+        "pending",
       );
     } else if (evt.eventName == "CFPCreated") {
       let callId = evt.args[1];

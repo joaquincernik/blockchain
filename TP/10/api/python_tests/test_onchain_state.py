@@ -26,7 +26,7 @@ from test_apiserver import (
     make_register_message,
     post_register,
     send_register_tx,
-    sign_bytes,
+    sign_typed_data,
     url,
     wait_for_registration_status,
 )
@@ -103,8 +103,7 @@ def test_authorized_reflects_onchain_unauthorization() -> None:
     account = Account().create()
     fund_account(account.address)
     send_register_tx(account)
-    msg = make_register_message(contract_address, "Onchain Unauth Test")
-    response = post_register(account.address, sign_bytes(msg, account), "Onchain Unauth Test")
+    response = post_register(account.address, sign_typed_data(*make_register_message(contract_address, "Onchain Unauth Test"), account), "Onchain Unauth Test")
     assert response.status_code == 200
     assert wait_for_registration_status(account.address, "registered"), \
         "La cuenta no llegó a estado 'registered'"

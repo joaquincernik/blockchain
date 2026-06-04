@@ -6,6 +6,10 @@
       Conectá tu wallet para registrarte como creador.
     </div>
 
+    <div v-else-if="role === 'admin'" class="px-4 py-3 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg">
+      La cuenta administradora no puede registrarse como creador.
+    </div>
+
     <template v-else-if="existingStatus">
       <div class="px-4 py-3 bg-blue-50 border border-blue-200 text-blue-700 text-sm rounded-lg mb-4">
         Ya estás registrado. Estado actual:
@@ -73,7 +77,7 @@ import axios from "axios"
 import RegistrationStatus from "../components/RegistrationStatus.vue"
 import { signRegisterRequest } from "../utils/signatures.js"
 
-const props = defineProps(["account", "signer", "apiUrl", "hardhatUrl", "factoryABI", "factoryAddress"])
+const props = defineProps(["account", "signer", "apiUrl", "hardhatUrl", "factoryABI", "factoryAddress", "role"])
 
 const name = ref("")
 const loading = ref(false)
@@ -100,8 +104,7 @@ onMounted(async () => {
 })
 
 async function handleRegister() {
-  //console.log(props.factoryABI)
-  if (!props.account || !props.signer || !props.factoryABI || !props.factoryAddress) return
+  if (!props.account || !props.signer || !props.factoryABI || !props.factoryAddress || props.role === "admin") return
 
   apiError.value = null
   step.value = "sign"

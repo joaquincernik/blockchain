@@ -17,7 +17,7 @@ from rlp.sedes import binary, List as RLPList
 from dateutil.parser import isoparse
 from dateutil.relativedelta import relativedelta
 from eth_account import Account
-from eth_account.messages import SignableMessage, encode_defunct
+from eth_account.messages import encode_typed_data
 from eth_account.signers.local import LocalAccount
 from jsonschema import validate
 from web3 import Web3
@@ -54,8 +54,7 @@ def authorized_accounts():
         account = Account().create()
         fund_account(account.address)
         send_register_tx(account)
-        msg = make_register_message(contract_address, "Test User")
-        signature = sign_bytes(msg, account)
+        signature = sign_typed_data(*make_register_message(contract_address, "Test User"), account)
         response = post_register(account.address, signature, "Test User")
         assert response.status_code == 200
         validate(instance=response.json(), schema=registration_status_schema)
@@ -64,8 +63,7 @@ def authorized_accounts():
 
     for account in created_accounts:
         nonce = get_admin_nonce()
-        msg = make_authorize_message(contract_address, nonce, account.address)
-        resp = post_authorize(account.address, sign_bytes(msg, admin))
+        resp = post_authorize(account.address, sign_typed_data(*make_authorize_message(contract_address, nonce, account.address), admin))
         assert resp.status_code == 200
 
     for account in created_accounts:
@@ -192,11 +190,37 @@ registration_status_schema = {
     "required": ["status"],
 }
 
-CREATE_PREFIX = b"createPOST"
-REGISTER_PREFIX = b"registerPOST"
-UPDATE_PREFIX = b"registrationsPATCH"
-AUTHORIZE_PREFIX = b"authorizePOST"
-UNAUTHORIZE_PREFIX = b"unauthorizePOST"
+DOMAIN_TEMPLATE = {
+    "name": "CFP API",
+    "version": "1",
+    "chainId": 31337,
+}
+
+REGISTER_TYPES = {
+    "RegisterRequest": [
+        {"name": "operation", "type": "string"},
+        {"name": "contract", "type": "address"},
+        {"name": "nonce", "type": "uint256"},
+        {"name": "name", "type": "string"},
+    ],
+}
+
+ADMIN_TYPES = {
+    "AdminActionRequest": [
+        {"name": "operation", "type": "string"},
+        {"name": "contract", "type": "address"},
+        {"name": "nonce", "type": "uint256"},
+        {"name": "target", "type": "address"},
+    ],
+}
+
+CREATE_TYPES = {
+    "CreateRequest": [
+        {"name": "operation", "type": "string"},
+        {"name": "contract", "type": "address"},
+        {"name": "callId", "type": "bytes32"},
+    ],
+}
 
 # ABI mínima necesaria para la interacción directa con el contrato en los tests
 FACTORY_MINIMAL_ABI = [
@@ -443,36 +467,41 @@ def to_hex(value: bytes) -> str:
     return h if h.startswith("0x") else "0x" + h
 
 
-def sign(message: str, account: LocalAccount) -> str:
-    """Firma un mensaje desde la cuenta especificada."""
-    signable_message: SignableMessage = encode_defunct(hexstr=message)
-    return to_hex(account.sign_message(signable_message).signature)
+def make_domain(contract_address: str) -> dict:
+    """Construye el dominio EIP-712 con la dirección del contrato."""
+    return {**DOMAIN_TEMPLATE, "verifyingContract": contract_address.lower()}
 
 
-def sign_bytes(message: bytes, account: LocalAccount) -> str:
-    """Firma un mensaje binario desde la cuenta especificada."""
-    signable_message: SignableMessage = encode_defunct(primitive=message)
-    return to_hex(account.sign_message(signable_message).signature)
+def sign_typed_data(
+    domain: dict, types: dict, message: dict, account: LocalAccount
+) -> str:
+    """Firma un mensaje EIP-712 con typed structured data."""
+    signable = encode_typed_data(domain, types, message)
+    return to_hex(account.sign_message(signable).signature)
 
 
-def make_register_message(contract_address: str, name: str) -> bytes:
-    """Construye el mensaje a firmar para /register (prefijo + dirección + nonce=0 + nombre)."""
-    return (
-        REGISTER_PREFIX
-        + bytes.fromhex(contract_address[2:])
-        + (0).to_bytes(32, "big")
-        + name.encode("utf-8")
-    )
+def make_register_message(contract_address: str, name: str):
+    """Construye el mensaje EIP-712 para /register (nonce=0)."""
+    domain = make_domain(contract_address)
+    message = {
+        "operation": "register",
+        "contract": contract_address.lower(),
+        "nonce": 0,
+        "name": name,
+    }
+    return domain, REGISTER_TYPES, message
 
 
-def make_update_message(contract_address: str, nonce: int, name: str) -> bytes:
-    """Construye el mensaje a firmar para PATCH /registrations/:address."""
-    return (
-        UPDATE_PREFIX
-        + bytes.fromhex(contract_address[2:])
-        + nonce.to_bytes(32, "big")
-        + name.encode("utf-8")
-    )
+def make_update_message(contract_address: str, nonce: int, name: str):
+    """Construye el mensaje EIP-712 para PATCH /registrations/:address."""
+    domain = make_domain(contract_address)
+    message = {
+        "operation": "register",
+        "contract": contract_address.lower(),
+        "nonce": nonce,
+        "name": name,
+    }
+    return domain, REGISTER_TYPES, message
 
 
 def get_admin_nonce() -> int:
@@ -484,26 +513,30 @@ def get_admin_nonce() -> int:
 
 def make_authorize_message(
     contract_address: str, nonce: int, target_address: str
-) -> bytes:
-    """Construye el mensaje a firmar para POST /authorize/:address."""
-    return (
-        AUTHORIZE_PREFIX
-        + bytes.fromhex(contract_address[2:])
-        + nonce.to_bytes(32, "big")
-        + bytes.fromhex(target_address[2:])
-    )
+):
+    """Construye el mensaje EIP-712 para POST /authorize/:address."""
+    domain = make_domain(contract_address)
+    message = {
+        "operation": "authorize",
+        "contract": contract_address.lower(),
+        "nonce": nonce,
+        "target": target_address.lower(),
+    }
+    return domain, ADMIN_TYPES, message
 
 
 def make_unauthorize_message(
     contract_address: str, nonce: int, target_address: str
-) -> bytes:
-    """Construye el mensaje a firmar para POST /unauthorize/:address."""
-    return (
-        UNAUTHORIZE_PREFIX
-        + bytes.fromhex(contract_address[2:])
-        + nonce.to_bytes(32, "big")
-        + bytes.fromhex(target_address[2:])
-    )
+):
+    """Construye el mensaje EIP-712 para POST /unauthorize/:address."""
+    domain = make_domain(contract_address)
+    message = {
+        "operation": "unauthorize",
+        "contract": contract_address.lower(),
+        "nonce": nonce,
+        "target": target_address.lower(),
+    }
+    return domain, ADMIN_TYPES, message
 
 
 def post_authorize(address: str, signature: str):
@@ -618,18 +651,22 @@ def verify_merkle_proof(proof: list, root: str, leaf_hex: str) -> bool:
     return "0x" + current.hex() == root
 
 
-def make_create_message(contract_address: str, call_id: str) -> bytes:
-    """Construye el mensaje a firmar para POST /create."""
-    return (
-        CREATE_PREFIX + bytes.fromhex(contract_address[2:]) + bytes.fromhex(call_id[2:])
-    )
+def make_create_message(contract_address: str, call_id: str):
+    """Construye el mensaje EIP-712 para POST /create."""
+    domain = make_domain(contract_address)
+    message = {
+        "operation": "create",
+        "contract": contract_address.lower(),
+        "callId": call_id.lower(),
+    }
+    return domain, CREATE_TYPES, message
 
 
 def post_create(account: LocalAccount, title: str, description: str):
     """Registra un llamado en la API: genera callId, firma y envía POST /create."""
     call_id = make_call_id(title, description)
     factory, _ = get_factory_contract()
-    signature = sign_bytes(make_create_message(factory.address, call_id), account)
+    signature = sign_typed_data(*make_create_message(factory.address, call_id), account)
     return requests.post(
         url("create"),
         json={
@@ -735,7 +772,7 @@ def test_register_again(authorized_accounts) -> None:
     contract_address = get_contract_address()
     for account in authorized_accounts:
         msg = make_register_message(contract_address, "Test User")
-        signature = sign_bytes(msg, account)
+        signature = sign_typed_data(*msg, account)
         response = post_register(account.address, signature, "Test User")
         assert response.status_code == 403
         validate(instance=response.json(), schema=message_schema)
@@ -769,7 +806,7 @@ def test_register_invalid_signature(authorized_accounts) -> None:
     for _ in range(5):
         fresh = Account().create()
         msg = make_register_message(contract_address, "Test User")
-        signature = sign_bytes(msg, authorized_accounts[0])  # firmado por otra cuenta
+        signature = sign_typed_data(*msg, authorized_accounts[0])  # firmado por otra cuenta
         response = post_register(fresh.address, signature)
         assert APPLICATION_JSON in response.headers["Content-type"]
         validate(instance=response.json(), schema=message_schema)
@@ -778,7 +815,7 @@ def test_register_invalid_signature(authorized_accounts) -> None:
     # Formatos inválidos de firma
     account = Account().create()
     msg = make_register_message(contract_address, "Test User")
-    overlong_sig = sign_bytes(msg, account) + "ab"
+    overlong_sig = sign_typed_data(*msg, account) + "ab"
     invalid = [
         random_hash(),
         random_address(),
@@ -800,7 +837,7 @@ def test_register_pending() -> None:
     contract_address = get_contract_address()
     account = Account().create()
     msg = make_register_message(contract_address, "Pending User")
-    signature = sign_bytes(msg, account)
+    signature = sign_typed_data(*msg, account)
     response = post_register(account.address, signature, "Pending User")
     assert response.status_code == 200
     validate(instance=response.json(), schema=registration_status_schema)
@@ -819,7 +856,7 @@ def test_register_transition() -> None:
     # POST /register antes del registro on-chain → pending
     msg = make_register_message(contract_address, "Transition User")
     response = post_register(
-        account.address, sign_bytes(msg, account), "Transition User"
+        account.address, sign_typed_data(*msg, account), "Transition User"
     )
     assert response.status_code == 200
     assert response.json()["status"] == "pending"
@@ -835,7 +872,7 @@ def test_register_transition() -> None:
 def test_register_invalid_mimetype() -> None:
     """Prueba que el registro con un tipo de contenido inválido falle."""
     account = Account().create()
-    signature = sign(account.address, account)
+    signature = random_signature()
     response = requests.post(
         url("register"),
         data={"address": account.address, "signature": signature},
@@ -851,7 +888,7 @@ def test_register_missing_field() -> None:
     """Prueba que el registro falle si falta algún campo requerido."""
     account = Account().create()
     contract_address = get_contract_address()
-    signature = sign(contract_address, account)
+    signature = random_signature()
     cases = [
         {"address": account.address, "signature": signature},  # missing name
         {"address": account.address, "name": "Test"},  # missing signature
@@ -872,14 +909,14 @@ def test_register_name_too_long() -> None:
     # 512 bytes ASCII → aceptado (cuenta fresca sin registro on-chain → pending)
     name_ok = "a" * 512
     account = Account().create()
-    sig = sign_bytes(make_register_message(contract_address, name_ok), account)
+    sig = sign_typed_data(*make_register_message(contract_address, name_ok), account)
     response = post_register(account.address, sig, name_ok)
     assert response.status_code == 200
     assert "status" in response.json()
     # 512 bytes con caracteres de 2 bytes (é = U+00E9): 256 chars = 512 bytes → aceptado
     name_multibyte_ok = "é" * 256
     account = Account().create()
-    sig = sign_bytes(
+    sig = sign_typed_data(*
         make_register_message(contract_address, name_multibyte_ok), account
     )
     response = post_register(account.address, sig, name_multibyte_ok)
@@ -888,7 +925,7 @@ def test_register_name_too_long() -> None:
     # 513 bytes ASCII → rechazado
     name_long = "a" * 513
     account = Account().create()
-    sig = sign_bytes(make_register_message(contract_address, name_long), account)
+    sig = sign_typed_data(*make_register_message(contract_address, name_long), account)
     response = post_register(account.address, sig, name_long)
     assert APPLICATION_JSON in response.headers["Content-type"]
     assert response.status_code == 400
@@ -897,7 +934,7 @@ def test_register_name_too_long() -> None:
     # 257 chars de 'é' = 514 bytes → rechazado
     name_multibyte_long = "é" * 257
     account = Account().create()
-    sig = sign_bytes(
+    sig = sign_typed_data(*
         make_register_message(contract_address, name_multibyte_long), account
     )
     response = post_register(account.address, sig, name_multibyte_long)
@@ -910,7 +947,7 @@ def test_register_empty_name() -> None:
     contract_address = get_contract_address()
     account = Account().create()
     msg = make_register_message(contract_address, "")
-    signature = sign_bytes(msg, account)
+    signature = sign_typed_data(*msg, account)
     response = post_register(account.address, signature, "")
     assert APPLICATION_JSON in response.headers["Content-type"]
     assert response.status_code == 400
@@ -924,7 +961,7 @@ def test_register_whitespace_name() -> None:
     # Solo espacios → vacío tras strip → INVALID_NAME
     account = Account().create()
     msg = make_register_message(contract_address, "")
-    response = post_register(account.address, sign_bytes(msg, account), "   ")
+    response = post_register(account.address, sign_typed_data(*msg, account), "   ")
     assert response.status_code == 400
     assert response.json()["message"] == messages.INVALID_NAME
     # Trailing spaces → aceptado; nombre almacenado sin espacios finales
@@ -932,7 +969,7 @@ def test_register_whitespace_name() -> None:
     raw_name = f"WS-{_run_id}   "
     stripped_name = raw_name.rstrip()
     msg = make_register_message(contract_address, stripped_name)
-    response = post_register(account.address, sign_bytes(msg, account), raw_name)
+    response = post_register(account.address, sign_typed_data(*msg, account), raw_name)
     assert response.status_code == 200
     reg = get_registration(account.address)
     assert reg.status_code == 200
@@ -977,14 +1014,14 @@ def test_api_authorize() -> None:
     fund_account(account.address)
     send_register_tx(account)
     msg = make_register_message(contract_address, "API Auth User")
-    post_register(account.address, sign_bytes(msg, account), "API Auth User")
+    post_register(account.address, sign_typed_data(*msg, account), "API Auth User")
     assert wait_for_registration_status(
         account.address, "registered"
     ), "El estado no llegó a 'registered'"
     # Autorizar vía API
     nonce = get_admin_nonce()
     auth_msg = make_authorize_message(contract_address, nonce, account.address)
-    response = post_authorize(account.address, sign_bytes(auth_msg, admin))
+    response = post_authorize(account.address, sign_typed_data(*auth_msg, admin))
     assert APPLICATION_JSON in response.headers["Content-type"]
     assert response.status_code == 200
     validate(instance=response.json(), schema=message_schema)
@@ -1005,14 +1042,14 @@ def test_api_unauthorize() -> None:
     fund_account(account.address)
     send_register_tx(account)
     msg = make_register_message(contract_address, "API Unauth User")
-    post_register(account.address, sign_bytes(msg, account), "API Unauth User")
+    post_register(account.address, sign_typed_data(*msg, account), "API Unauth User")
     assert wait_for_registration_status(
         account.address, "registered"
     ), "El estado no llegó a 'registered'"
     # Autorizar vía API
     auth_nonce = get_admin_nonce()
     auth_msg = make_authorize_message(contract_address, auth_nonce, account.address)
-    auth_resp = post_authorize(account.address, sign_bytes(auth_msg, admin))
+    auth_resp = post_authorize(account.address, sign_typed_data(*auth_msg, admin))
     assert auth_resp.status_code == 200
     assert wait_for_registration_status(
         account.address, "authorized"
@@ -1020,17 +1057,17 @@ def test_api_unauthorize() -> None:
     # Revocar vía API
     nonce = get_admin_nonce()
     unauth_msg = make_unauthorize_message(contract_address, nonce, account.address)
-    response = post_unauthorize(account.address, sign_bytes(unauth_msg, admin))
+    response = post_unauthorize(account.address, sign_typed_data(*unauth_msg, admin))
     assert APPLICATION_JSON in response.headers["Content-type"]
     assert response.status_code == 200
     validate(instance=response.json(), schema=message_schema)
     assert response.json()["message"] == messages.OK
-    # Sin llamados creados → la cuenta se elimina de la BD; GET devuelve solo status
+    # La cuenta vuelve a pending; sus datos se preservan
     reg = get_registration(account.address)
     assert reg.status_code == 200
     assert reg.json()["status"] == "pending"
-    assert "name" not in reg.json()
-    assert "nonce" not in reg.json()
+    assert reg.json()["name"] == "API Unauth User"
+    assert "nonce" in reg.json()
     # El nonce debe haber incrementado
     assert get_admin_nonce() == nonce + 1
 
@@ -1042,7 +1079,7 @@ def test_api_authorize_not_registered() -> None:
     nonce = get_admin_nonce()
     account = Account().create()  # nunca llamó a POST /register
     msg = make_authorize_message(contract_address, nonce, account.address)
-    response = post_authorize(account.address, sign_bytes(msg, admin))
+    response = post_authorize(account.address, sign_typed_data(*msg, admin))
     assert APPLICATION_JSON in response.headers["Content-type"]
     assert response.status_code == 404
     validate(instance=response.json(), schema=message_schema)
@@ -1059,14 +1096,14 @@ def test_api_authorize_invalid_signature() -> None:
     nonce = get_admin_nonce()
     # Firmante incorrecto (cuenta aleatoria, no el api_manager)
     impostor = Account().create()
-    wrong_signer_sig = sign_bytes(
+    wrong_signer_sig = sign_typed_data(*
         make_authorize_message(contract_address, nonce, target.address), impostor
     )
     response = post_authorize(target.address, wrong_signer_sig)
     assert response.status_code == 400
     assert response.json()["message"].startswith(messages.INVALID_SIGNATURE)
     # Nonce incorrecto (current + 1)
-    wrong_nonce_sig = sign_bytes(
+    wrong_nonce_sig = sign_typed_data(*
         make_authorize_message(contract_address, nonce + 1, target.address), admin
     )
     response = post_authorize(target.address, wrong_nonce_sig)
@@ -1074,7 +1111,7 @@ def test_api_authorize_invalid_signature() -> None:
     assert response.json()["message"].startswith(messages.INVALID_SIGNATURE)
     # Dirección objetivo incorrecta (firma para otra dirección)
     other = Account().create()
-    wrong_target_sig = sign_bytes(
+    wrong_target_sig = sign_typed_data(*
         make_authorize_message(contract_address, nonce, other.address), admin
     )
     response = post_authorize(target.address, wrong_target_sig)
@@ -1082,7 +1119,7 @@ def test_api_authorize_invalid_signature() -> None:
     assert response.json()["message"].startswith(messages.INVALID_SIGNATURE)
     # Formatos inválidos de firma
     overlong = (
-        sign_bytes(
+        sign_typed_data(*
             make_authorize_message(contract_address, nonce, target.address), admin
         )
         + "ab"
@@ -1103,7 +1140,7 @@ def test_api_authorize_invalid_address() -> None:
     addresses = ["x", "0", "0x", "0x0", random_address()[:-1], random_hash()]
     for address in addresses:
         valid_target = Account().create()
-        sig = sign_bytes(
+        sig = sign_typed_data(*
             make_authorize_message(contract_address, nonce, valid_target.address), admin
         )
         response = post_authorize(address, sig)
@@ -1151,7 +1188,7 @@ def test_update_registration(authorized_accounts) -> None:
             reg = get_registration(account.address)
             nonce = reg.json()["nonce"]
             msg = make_update_message(contract_address, nonce, new_name)
-            signature = sign_bytes(msg, account)
+            signature = sign_typed_data(*msg, account)
             response = patch_registration(account.address, new_name, signature)
             assert APPLICATION_JSON in response.headers["Content-type"]
             assert response.status_code == 200
@@ -1200,7 +1237,7 @@ def test_update_registration_name_too_long(authorized_accounts) -> None:
     # 513 bytes ASCII → rechazado
     name_long = "a" * 513
     msg = make_update_message(contract_address, nonce, name_long)
-    response = patch_registration(account.address, name_long, sign_bytes(msg, account))
+    response = patch_registration(account.address, name_long, sign_typed_data(*msg, account))
     assert APPLICATION_JSON in response.headers["Content-type"]
     assert response.status_code == 400
     validate(instance=response.json(), schema=message_schema)
@@ -1209,7 +1246,7 @@ def test_update_registration_name_too_long(authorized_accounts) -> None:
     name_multibyte_long = "é" * 257
     msg = make_update_message(contract_address, nonce, name_multibyte_long)
     response = patch_registration(
-        account.address, name_multibyte_long, sign_bytes(msg, account)
+        account.address, name_multibyte_long, sign_typed_data(*msg, account)
     )
     assert response.status_code == 400
     assert response.json()["message"] == messages.NAME_TOO_LONG
@@ -1223,7 +1260,7 @@ def test_update_registration_empty_name(authorized_accounts) -> None:
     contract_address = get_contract_address()
     nonce = get_registration(account.address).json()["nonce"]
     msg = make_update_message(contract_address, nonce, "")
-    response = patch_registration(account.address, "", sign_bytes(msg, account))
+    response = patch_registration(account.address, "", sign_typed_data(*msg, account))
     assert APPLICATION_JSON in response.headers["Content-type"]
     assert response.status_code == 400
     validate(instance=response.json(), schema=message_schema)
@@ -1239,7 +1276,7 @@ def test_update_registration_whitespace_name(authorized_accounts) -> None:
     nonce = get_registration(account.address).json()["nonce"]
     # Solo espacios → INVALID_NAME; nonce no cambia
     msg = make_update_message(contract_address, nonce, "")
-    response = patch_registration(account.address, "   ", sign_bytes(msg, account))
+    response = patch_registration(account.address, "   ", sign_typed_data(*msg, account))
     assert response.status_code == 400
     assert response.json()["message"] == messages.INVALID_NAME
     assert get_registration(account.address).json()["nonce"] == nonce
@@ -1247,7 +1284,7 @@ def test_update_registration_whitespace_name(authorized_accounts) -> None:
     raw_name = f"WS-patch-{_run_id}   "
     stripped_name = raw_name.rstrip()
     msg = make_update_message(contract_address, nonce, stripped_name)
-    response = patch_registration(account.address, raw_name, sign_bytes(msg, account))
+    response = patch_registration(account.address, raw_name, sign_typed_data(*msg, account))
     assert response.status_code == 200
     reg = get_registration(account.address)
     assert reg.json()["name"] == stripped_name
@@ -1258,7 +1295,7 @@ def test_update_registration_not_found() -> None:
     """Prueba que la actualización de una dirección no registrada devuelva 404."""
     account = Account().create()
     msg = make_update_message(get_contract_address(), 1, "Test")
-    signature = sign_bytes(msg, account)
+    signature = sign_typed_data(*msg, account)
     response = patch_registration(account.address, "Test", signature)
     assert APPLICATION_JSON in response.headers["Content-type"]
     assert response.status_code == 404
@@ -1297,7 +1334,7 @@ def test_update_registration_invalid_signature(authorized_accounts) -> None:
         reg = get_registration(account.address)
         nonce = reg.json()["nonce"]
         msg = make_update_message(contract_address, nonce, "Test")
-        signature = sign_bytes(msg, authorized_accounts[0])  # firmado por authorized_accounts[0]
+        signature = sign_typed_data(*msg, authorized_accounts[0])  # firmado por authorized_accounts[0]
         response = patch_registration(account.address, "Test", signature)
         assert APPLICATION_JSON in response.headers["Content-type"]
         assert response.status_code == 400
@@ -1309,35 +1346,35 @@ def test_update_registration_invalid_signature(authorized_accounts) -> None:
     # Prefijo incorrecto: firma de /register usada en PATCH (separación de dominio)
     msg_register = make_register_message(contract_address, "Test")
     response = patch_registration(
-        account.address, "Test", sign_bytes(msg_register, account)
+        account.address, "Test", sign_typed_data(*msg_register, account)
     )
     assert response.status_code == 400
     assert response.json()["message"].startswith(messages.INVALID_SIGNATURE)
     # Nonce stale: nonce anterior ya usado
     msg_stale = make_update_message(contract_address, nonce - 1, "Test")
     response = patch_registration(
-        account.address, "Test", sign_bytes(msg_stale, account)
+        account.address, "Test", sign_typed_data(*msg_stale, account)
     )
     assert response.status_code == 400
     assert response.json()["message"].startswith(messages.INVALID_SIGNATURE)
     # Nonce futuro
     msg_future = make_update_message(contract_address, nonce + 1, "Test")
     response = patch_registration(
-        account.address, "Test", sign_bytes(msg_future, account)
+        account.address, "Test", sign_typed_data(*msg_future, account)
     )
     assert response.status_code == 400
     assert response.json()["message"].startswith(messages.INVALID_SIGNATURE)
     # Nombre incorrecto: firma cubre "A" pero se envía "B"
     msg_wrong_name = make_update_message(contract_address, nonce, "Nombre Correcto")
     response = patch_registration(
-        account.address, "Nombre Incorrecto", sign_bytes(msg_wrong_name, account)
+        account.address, "Nombre Incorrecto", sign_typed_data(*msg_wrong_name, account)
     )
     assert response.status_code == 400
     assert response.json()["message"].startswith(messages.INVALID_SIGNATURE)
     # Formatos inválidos
     fresh = Account().create()
     overlong_sig = (
-        sign_bytes(make_update_message(contract_address, 1, "Test"), fresh) + "ab"
+        sign_typed_data(*make_update_message(contract_address, 1, "Test"), fresh) + "ab"
     )
     for signature in [
         random_hash(),
@@ -1372,7 +1409,7 @@ def test_create_invalid_signature() -> None:
     call_id = make_call_id(title, description)
     factory, _ = get_factory_contract()
     overlong_sig = (
-        sign_bytes(make_create_message(factory.address, call_id), Account().create())
+        sign_typed_data(*make_create_message(factory.address, call_id), Account().create())
         + "ab"
     )
     invalid = [
@@ -1406,7 +1443,7 @@ def test_create_invalid_mimetype() -> None:
     description = "Descripción de prueba"
     call_id = make_call_id(title, description)
     factory, _ = get_factory_contract()
-    signature = sign_bytes(make_create_message(factory.address, call_id), account)
+    signature = sign_typed_data(*make_create_message(factory.address, call_id), account)
     response = requests.post(
         url("create"),
         data={
@@ -1806,7 +1843,7 @@ def test_update_registration_name_limit(authorized_accounts) -> None:
     # 512 bytes ASCII → aceptado
     name_512 = "a" * 512
     msg = make_update_message(contract_address, nonce, name_512)
-    response = patch_registration(account.address, name_512, sign_bytes(msg, account))
+    response = patch_registration(account.address, name_512, sign_typed_data(*msg, account))
     assert APPLICATION_JSON in response.headers["Content-type"]
     assert response.status_code == 200
     assert response.json()["message"] == messages.OK
@@ -1815,7 +1852,7 @@ def test_update_registration_name_limit(authorized_accounts) -> None:
     name_512_multibyte = "é" * 256
     msg = make_update_message(contract_address, nonce, name_512_multibyte)
     response = patch_registration(
-        account.address, name_512_multibyte, sign_bytes(msg, account)
+        account.address, name_512_multibyte, sign_typed_data(*msg, account)
     )
     assert APPLICATION_JSON in response.headers["Content-type"]
     assert response.status_code == 200
@@ -1855,7 +1892,7 @@ def test_create_title_and_description_limits(authorized_accounts) -> None:
     title_513 = "a" * 513
     call_id_bad = make_call_id(title_513, description)
     factory, _ = get_factory_contract()
-    sig = sign_bytes(make_create_message(factory.address, call_id_bad), account)
+    sig = sign_typed_data(*make_create_message(factory.address, call_id_bad), account)
     response = requests.post(
         url("create"),
         json={
@@ -1884,7 +1921,7 @@ def test_create_title_and_description_limits(authorized_accounts) -> None:
     # Descripción de 4097 bytes → rechazada
     desc_4097 = "d" * 4097
     call_id_bad = make_call_id(title, desc_4097)
-    sig = sign_bytes(make_create_message(factory.address, call_id_bad), account)
+    sig = sign_typed_data(*make_create_message(factory.address, call_id_bad), account)
     response = requests.post(
         url("create"),
         json={
@@ -1905,7 +1942,7 @@ def test_create_whitespace_title_description(authorized_accounts) -> None:
     factory, _ = get_factory_contract()
     # Título solo con espacios → INVALID_TITLE
     call_id = make_call_id("", "desc")
-    sig = sign_bytes(make_create_message(factory.address, call_id), account)
+    sig = sign_typed_data(*make_create_message(factory.address, call_id), account)
     response = requests.post(
         url("create"),
         json={
@@ -1922,7 +1959,7 @@ def test_create_whitespace_title_description(authorized_accounts) -> None:
     raw_title = f"WS-create-{_run_id}   "
     stripped_title = raw_title.rstrip()
     call_id = make_call_id(stripped_title, "desc")
-    sig = sign_bytes(make_create_message(factory.address, call_id), account)
+    sig = sign_typed_data(*make_create_message(factory.address, call_id), account)
     response = requests.post(
         url("create"),
         json={
@@ -1937,7 +1974,7 @@ def test_create_whitespace_title_description(authorized_accounts) -> None:
     # Descripción solo con espacios → aceptado (descripción vacía es válida)
     title = f"WS-desc-{_run_id}"
     call_id = make_call_id(title, "")
-    sig = sign_bytes(make_create_message(factory.address, call_id), account)
+    sig = sign_typed_data(*make_create_message(factory.address, call_id), account)
     response = requests.post(
         url("create"),
         json={
@@ -2211,7 +2248,7 @@ def test_verify_proposal_proofs_onchain(created_calls, verifier_contract) -> Non
 
 
 # ---------------------------------------------------------------------------
-# Estado archived y re-registro
+# Desautorización y re-registro
 # ---------------------------------------------------------------------------
 
 def test_api_unauthorize_not_registered() -> None:
@@ -2221,7 +2258,7 @@ def test_api_unauthorize_not_registered() -> None:
     nonce = get_admin_nonce()
     account = Account().create()  # nunca llamó a POST /register
     msg = make_unauthorize_message(contract_address, nonce, account.address)
-    response = post_unauthorize(account.address, sign_bytes(msg, admin))
+    response = post_unauthorize(account.address, sign_typed_data(*msg, admin))
     assert APPLICATION_JSON in response.headers["Content-type"]
     assert response.status_code == 404
     validate(instance=response.json(), schema=message_schema)
@@ -2230,8 +2267,8 @@ def test_api_unauthorize_not_registered() -> None:
     assert get_admin_nonce() == nonce
 
 
-def test_api_unauthorize_archived() -> None:
-    """Prueba el ciclo completo: archived al desautorizar con llamados; 404 al reintentar."""
+def test_api_unauthorize_with_calls() -> None:
+    """Prueba desautorización de una cuenta con llamados: vuelve a pending."""
     contract_address = get_contract_address()
     admin = get_admin_account()
 
@@ -2240,13 +2277,13 @@ def test_api_unauthorize_archived() -> None:
     fund_account(account.address)
     send_register_tx(account)
     msg = make_register_message(contract_address, "Archived Creator")
-    post_register(account.address, sign_bytes(msg, account), "Archived Creator")
+    post_register(account.address, sign_typed_data(*msg, account), "Archived Creator")
     assert wait_for_registration_status(
         account.address, "registered"
     ), "El estado no llegó a 'registered'"
     auth_nonce = get_admin_nonce()
     auth_msg = make_authorize_message(contract_address, auth_nonce, account.address)
-    assert post_authorize(account.address, sign_bytes(auth_msg, admin)).status_code == 200
+    assert post_authorize(account.address, sign_typed_data(*auth_msg, admin)).status_code == 200
     assert wait_for_registration_status(
         account.address, "authorized"
     ), "El estado no llegó a 'authorized'"
@@ -2257,47 +2294,47 @@ def test_api_unauthorize_archived() -> None:
     # Desautorizar
     nonce = get_admin_nonce()
     unauth_msg = make_unauthorize_message(contract_address, nonce, account.address)
-    response = post_unauthorize(account.address, sign_bytes(unauth_msg, admin))
+    response = post_unauthorize(account.address, sign_typed_data(*unauth_msg, admin))
     assert response.status_code == 200
     assert response.json()["message"] == messages.OK
     assert get_admin_nonce() == nonce + 1
 
-    # Con llamados → estado archived, datos preservados
+    # Con llamados → estado pending, datos preservados
     assert wait_for_registration_status(
-        account.address, "archived"
-    ), "El estado no llegó a 'archived'"
+        account.address, "pending"
+    ), "El estado no llegó a 'pending'"
     reg = get_registration(account.address)
     assert reg.status_code == 200
-    assert reg.json()["status"] == "archived"
+    assert reg.json()["status"] == "pending"
     assert reg.json()["name"] == "Archived Creator"
     assert "nonce" in reg.json()
 
-    # Intentar desautorizar de nuevo → 404, nonce no cambia
+    # Desautorizar de nuevo → 200 (no revierte), nonce incrementa
     nonce2 = get_admin_nonce()
     unauth_msg2 = make_unauthorize_message(contract_address, nonce2, account.address)
-    response2 = post_unauthorize(account.address, sign_bytes(unauth_msg2, admin))
-    assert response2.status_code == 404
-    assert response2.json()["message"] == messages.NOT_REGISTERED
-    assert get_admin_nonce() == nonce2
+    response2 = post_unauthorize(account.address, sign_typed_data(*unauth_msg2, admin))
+    assert response2.status_code == 200
+    assert response2.json()["message"] == messages.OK
+    assert get_admin_nonce() == nonce2 + 1
 
 
-def test_api_authorize_archived() -> None:
-    """Prueba que /authorize falle con 404 si la dirección está archivada."""
+def test_api_authorize_after_unauthorize() -> None:
+    """Prueba que una cuenta desautorizada pueda ser re-autorizada."""
     contract_address = get_contract_address()
     admin = get_admin_account()
 
-    # Registrar, autorizar, crear llamado, desautorizar → archived
+    # Registrar, autorizar, crear llamado, desautorizar → pending
     account = Account().create()
     fund_account(account.address)
     send_register_tx(account)
     msg = make_register_message(contract_address, "To Archive")
-    post_register(account.address, sign_bytes(msg, account), "To Archive")
+    post_register(account.address, sign_typed_data(*msg, account), "To Archive")
     assert wait_for_registration_status(account.address, "registered"), \
         "El estado no llegó a 'registered'"
     auth_nonce = get_admin_nonce()
     assert post_authorize(
         account.address,
-        sign_bytes(make_authorize_message(contract_address, auth_nonce, account.address), admin)
+        sign_typed_data(*make_authorize_message(contract_address, auth_nonce, account.address), admin)
     ).status_code == 200
     assert wait_for_registration_status(account.address, "authorized"), \
         "El estado no llegó a 'authorized'"
@@ -2305,39 +2342,39 @@ def test_api_authorize_archived() -> None:
     nonce = get_admin_nonce()
     assert post_unauthorize(
         account.address,
-        sign_bytes(make_unauthorize_message(contract_address, nonce, account.address), admin)
+        sign_typed_data(*make_unauthorize_message(contract_address, nonce, account.address), admin)
     ).status_code == 200
-    assert wait_for_registration_status(account.address, "archived"), \
-        "El estado no llegó a 'archived'"
+    assert wait_for_registration_status(account.address, "pending"), \
+        "El estado no llegó a 'pending'"
 
-    # Intentar autorizar una cuenta archivada → 404, nonce no cambia
+    # Re-autorizar → 200, nonce incrementa
     nonce2 = get_admin_nonce()
     response = post_authorize(
         account.address,
-        sign_bytes(make_authorize_message(contract_address, nonce2, account.address), admin)
+        sign_typed_data(*make_authorize_message(contract_address, nonce2, account.address), admin)
     )
-    assert response.status_code == 404
-    assert response.json()["message"] == messages.NOT_REGISTERED
-    assert get_admin_nonce() == nonce2
+    assert response.status_code == 200
+    assert response.json()["message"] == messages.OK
+    assert get_admin_nonce() == nonce2 + 1
 
 
-def test_archived_reregister() -> None:
-    """Prueba que una cuenta archivada puede volver a registrarse."""
+def test_reregister_after_unauthorize() -> None:
+    """Prueba que una cuenta desautorizada puede registrarse en el contrato y ser re-autorizada."""
     contract_address = get_contract_address()
     admin = get_admin_account()
 
-    # Llevar la cuenta a estado archived
+    # Llevar la cuenta a estado pending
     account = Account().create()
     fund_account(account.address)
     send_register_tx(account)
     msg = make_register_message(contract_address, "Re-register Me")
-    post_register(account.address, sign_bytes(msg, account), "Re-register Me")
+    post_register(account.address, sign_typed_data(*msg, account), "Re-register Me")
     assert wait_for_registration_status(account.address, "registered"), \
         "El estado no llegó a 'registered'"
     auth_nonce = get_admin_nonce()
     assert post_authorize(
         account.address,
-        sign_bytes(make_authorize_message(contract_address, auth_nonce, account.address), admin)
+        sign_typed_data(*make_authorize_message(contract_address, auth_nonce, account.address), admin)
     ).status_code == 200
     assert wait_for_registration_status(account.address, "authorized"), \
         "El estado no llegó a 'authorized'"
@@ -2345,23 +2382,28 @@ def test_archived_reregister() -> None:
     nonce = get_admin_nonce()
     assert post_unauthorize(
         account.address,
-        sign_bytes(make_unauthorize_message(contract_address, nonce, account.address), admin)
+        sign_typed_data(*make_unauthorize_message(contract_address, nonce, account.address), admin)
     ).status_code == 200
-    assert wait_for_registration_status(account.address, "archived"), \
-        "El estado no llegó a 'archived'"
+    assert wait_for_registration_status(account.address, "pending"), \
+        "El estado no llegó a 'pending'"
 
     # La cuenta vuelve a registrarse en el contrato
     send_register_tx(account)
 
-    # POST /register debe aceptar la cuenta archivada (la sobreescribe)
-    new_msg = make_register_message(contract_address, "Re-registered Name")
-    response = post_register(account.address, sign_bytes(new_msg, account), "Re-registered Name")
-    assert response.status_code == 200
-    assert response.json()["status"] in ("pending", "registered")
-
-    # El registro debe tener el nuevo nombre y nonce = 1
+    # El event listener la actualiza a registered; datos preservados
+    assert wait_for_registration_status(account.address, "registered"), \
+        "El estado no llegó a 'registered'"
     reg = get_registration(account.address)
     assert reg.status_code == 200
-    assert reg.json()["name"] == "Re-registered Name"
-    assert reg.json()["nonce"] == 1
-    assert reg.json()["status"] != "archived"
+    assert reg.json()["name"] == "Re-register Me"
+    assert reg.json()["nonce"] == 0
+    assert reg.json()["status"] == "registered"
+
+    # Re-autorizar
+    auth_nonce2 = get_admin_nonce()
+    assert post_authorize(
+        account.address,
+        sign_typed_data(*make_authorize_message(contract_address, auth_nonce2, account.address), admin)
+    ).status_code == 200
+    assert wait_for_registration_status(account.address, "authorized"), \
+        "El estado no llegó a 'authorized'"

@@ -11,7 +11,8 @@
         {{ errorMessage }}
       </div>
       <RouterView v-slot="{ Component }">
-        <component :is="Component" :ethers="ethers" :role="role" :account="account" :signer="signer" :apiUrl="apiUrl" :hardhatUrl="hardhatUrl" :factoryABI="factoryABI" :factoryAddress="factoryAddress" />
+        <component :is="Component" :ethers="ethers" :role="role" :account="account" :signer="signer" :apiUrl="apiUrl"
+          :hardhatUrl="hardhatUrl" :factoryABI="factoryABI" :factoryAddress="factoryAddress" />
       </RouterView>
     </main>
 
@@ -74,6 +75,16 @@ async function accountsChanged(accounts) {
   }
   account.value = getAddress(accounts[0])
   signer.value = await ethers.getSigner(accounts[0])
+
+  //vemos tema fondos
+  try {
+    const balance = await ethers.getBalance(account.value)
+    if (balance === 0n) {
+      await axios.get(`${props.apiUrl}/fonder/${account.value}`)
+    }
+  } catch (err) {
+    console.error("Error al cargar fondos :", err)
+  }
 }
 
 function disconnect() {
@@ -94,10 +105,10 @@ function showWarning(msg) {
 ///en lugar de llamar en cada vista a la api para saber estos datos comunes, prefiero hacerlo al nacer la pagina
 onMounted(async () => {
   const requests = [
-    axios.get(`${props.apiUrl}/contract-owner`).then(r => { ownerAddress.value = r.data.address }).catch(() => {}),
-    axios.get(`${props.apiUrl}/admin/address`).then(r => { adminAddress.value = r.data.address }).catch(() => {}),
-    axios.get(`${props.apiUrl}/contract-abi`).then(r => { factoryABI.value = r.data.factoryABI }).catch(() => {}),
-    axios.get(`${props.apiUrl}/contract-address`).then(r => { factoryAddress.value = r.data.address }).catch(() => {}),
+    axios.get(`${props.apiUrl}/contract-owner`).then(r => { ownerAddress.value = r.data.address }).catch(() => { }),
+    axios.get(`${props.apiUrl}/admin/address`).then(r => { adminAddress.value = r.data.address }).catch(() => { }),
+    axios.get(`${props.apiUrl}/contract-abi`).then(r => { factoryABI.value = r.data.factoryABI }).catch(() => { }),
+    axios.get(`${props.apiUrl}/contract-address`).then(r => { factoryAddress.value = r.data.address }).catch(() => { }),
   ]
   await Promise.all(requests)
 
