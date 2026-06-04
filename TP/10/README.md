@@ -1,6 +1,6 @@
 # Trabajo Práctico 10
 
-Este trabajo implica una modificación y extensión de los trabajos prácticos 7, 8 y 9.
+Esste trabajo implica una modificación y extensión de los trabajos prácticos 7, 8 y 9.
 El proyecto debe incluir tres componentes principales:
 
 * Un conjunto de *smart contracts*, ubicados en el subdirectorio `contracts`. Dicho subdirectorio debe tener la estructura de un proyecto `hardhat` y debe ser posible desplegar todos los contratos relevantes ejecutando `npm run deploy` o `npm run deploy:localhost`. Los contratos deben satisfacer como mínimo las especificaciones del Práctico 9, incorporar las extensiones requeridas en este práctico y pasar todos los casos de prueba. El directorio `contracts` debe incluir además un `README.md` que describa la nueva estructura de contratos, explique las decisiones de diseño adoptadas y enumere los casos de prueba agregados para verificar las nuevas funcionalidades.
