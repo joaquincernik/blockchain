@@ -19,6 +19,11 @@ export async function deleteRegistrationsDb(db, address) {
 /**
  * Busca un registro por su dirección
  */
+export async function getAllRegistrationsDb(db) {
+  const sql = `SELECT * FROM registrations ORDER BY status DESC`;
+  return await db.all(sql);
+}
+
 export async function getRegistrationsDb(db, address) {
   const sql = `SELECT * FROM registrations WHERE address = ?`;
   // db.get devuelve la fila como objeto o undefined si no existe

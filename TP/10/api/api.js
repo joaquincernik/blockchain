@@ -60,6 +60,14 @@ const artifactRawCfp = fs.readFileSync(abiCfpPath, "utf8"); // Lee el archivo co
 const artifactJsonCfp = JSON.parse(artifactRawCfp); // Lo transforma en un objeto JS
 const cfpABI = artifactJsonCfp.abi; // abi
 
+
+//para las nuevas firmas
+export const domain = {
+  name: "CFP API",
+  version: "1",
+  chainId: 31337,
+  verifyingContract: CFP_FACTORY_ADDRESS
+};
 app.use(express.json());
 //app.use(express.urlencoded({ extended: true }));
 
@@ -96,6 +104,12 @@ app.post(
 );
 app.get("/closing-time/:call_id", cfpController.closingTime);
 app.get("/contract-address", cfpController.contractAddress);
+app.get("/contract-abi", (req, res) => {
+  res.status(200).json({
+    factoryABI
+  });
+}); // NEWWWW
+
 app.get("/contract-owner", cfpController.contractOwner);
 //---------------------------------------------------
 
@@ -118,6 +132,10 @@ app.get(
   validateAddressParam,
   registrationController.registrationsGet,
 );
+app.get(
+  "/registrations",
+  registrationController.registrationsGetAll,
+);
 app.patch(
   "/registrations/:address",
   validateHeader,
@@ -128,6 +146,7 @@ app.patch(
 );
 
 app.get("/admin/nonce", registrationController.getAdminNonce);
+app.get("/admin/address", registrationController.getAdminAddress);
 app.post(
   "/authorize/:address",
   validateHeader,
@@ -159,18 +178,37 @@ async function handle(evt, db) {
   try {
     if (evt.eventName == "CreatorRegistered") {
       let addressRegistred = evt.args[0].toLowerCase();
-      let registrationDb = await registrationsRepository.getRegistrationsDb(db, addressRegistred);
+      let registrationDb = await registrationsRepository.getRegistrationsDb(
+        db,
+        addressRegistred,
+      );
       if (!registrationDb) {
-        await registrationsRepository.insertRegistrationsDb(db, addressRegistred, "registered");
+        await registrationsRepository.insertRegistrationsDb(
+          db,
+          addressRegistred,
+          "registered",
+        );
       } else {
-        await registrationsRepository.updateRegistrationsStatusDb(db, addressRegistred, "registered");
+        await registrationsRepository.updateRegistrationsStatusDb(
+          db,
+          addressRegistred,
+          "registered",
+        );
       }
     } else if (evt.eventName == "CreatorAuthorized") {
       let addressAuthorized = evt.args[0].toLowerCase();
-      await registrationsRepository.updateRegistrationsStatusDb(db, addressAuthorized, "authorized");
+      await registrationsRepository.updateRegistrationsStatusDb(
+        db,
+        addressAuthorized,
+        "authorized",
+      );
     } else if (evt.eventName == "CreatorUnauthorized") {
       let addressAuthorized = evt.args[0].toLowerCase();
-      await registrationsRepository.updateRegistrationsStatusDb(db, addressAuthorized, "archived");
+      await registrationsRepository.updateRegistrationsStatusDb(
+        db,
+        addressAuthorized,
+        "archived",
+      );
     } else if (evt.eventName == "CFPCreated") {
       let callId = evt.args[1];
       await callsRepository.updateCallsStatusDb(db, callId);

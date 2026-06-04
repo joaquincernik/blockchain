@@ -10,8 +10,8 @@
       <div v-if="error" class="mb-4 px-4 py-3 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg">
         {{ errorMessage }}
       </div>
-      <RouterView v-slot="{ Component }"> <!-- aca mostramos las views y le inyectamos las variables que quiera-->
-        <component :is="Component" :ethers="ethers" :account="account" :signer="signer" :apiUrl="apiUrl" :hardhatUrl="hardhatUrl" />
+      <RouterView v-slot="{ Component }">
+        <component :is="Component" :ethers="ethers" :role="role" :account="account" :signer="signer" :apiUrl="apiUrl" :hardhatUrl="hardhatUrl" :factoryABI="factoryABI" :factoryAddress="factoryAddress" />
       </RouterView>
     </main>
 
@@ -22,30 +22,32 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from "vue"
+import { ref, computed, onMounted, markRaw } from "vue"
 import { RouterView, RouterLink } from "vue-router"
 import { BrowserProvider, getAddress } from "ethers"
+import axios from "axios"
 import WalletStatus from "./components/WalletStatus.vue"
 import Header from "./components/Header.vue"
 
 const props = defineProps(["apiUrl", "hardhatUrl"])
 
-//const adminAddress = (import.meta.env.VITE_CFP_ADMIN_ADDRESS || "").toLowerCase()
-//const ownerAddress = (import.meta.env.VITE_CFP_OWNER_ADDRESS || "").toLowerCase()
-
-const ethers = window.ethereum ? new BrowserProvider(window.ethereum) : null
+const ethers = window.ethereum ? markRaw(new BrowserProvider(window.ethereum)) : null;
 const account = ref(null)
 const signer = ref(null)
 const error = ref(false)
 const errorMessage = ref("")
 const warning = ref(false)
 const warningMessage = ref("")
+const adminAddress = ref(null)
+const ownerAddress = ref(null)
+const factoryABI = ref(null)
+const factoryAddress = ref(null)
 
 const role = computed(() => {
   if (!account.value) return null
   const addr = account.value.toLowerCase()
- /* if (addr === adminAddress) return "admin"
-  if (addr === ownerAddress) return "owner"*/
+  if (adminAddress.value && addr === adminAddress.value.toLowerCase()) return "admin"
+  if (ownerAddress.value && addr === ownerAddress.value.toLowerCase()) return "owner"
   return "external"
 })
 
@@ -89,12 +91,21 @@ function showWarning(msg) {
   warningMessage.value = msg
 }
 
+///en lugar de llamar en cada vista a la api para saber estos datos comunes, prefiero hacerlo al nacer la pagina
 onMounted(async () => {
+  const requests = [
+    axios.get(`${props.apiUrl}/contract-owner`).then(r => { ownerAddress.value = r.data.address }).catch(() => {}),
+    axios.get(`${props.apiUrl}/admin/address`).then(r => { adminAddress.value = r.data.address }).catch(() => {}),
+    axios.get(`${props.apiUrl}/contract-abi`).then(r => { factoryABI.value = r.data.factoryABI }).catch(() => {}),
+    axios.get(`${props.apiUrl}/contract-address`).then(r => { factoryAddress.value = r.data.address }).catch(() => {}),
+  ]
+  await Promise.all(requests)
+
   if (ethers) {
-    const accounts = await window.ethereum.request({ method: "eth_accounts" }) //aca reviso el historial de su ya estaba conectado antes
+    const accounts = await window.ethereum.request({ method: "eth_accounts" })
     if (accounts.length > 0) {
       await accountsChanged(accounts)
-      window.ethereum.on("accountsChanged", accountsChanged) // aca dejo vigilante activado que activa ewto si el usuario cambia de cuenta
+      window.ethereum.on("accountsChanged", accountsChanged)
     }
     window.ethereum.on("chainChanged", () => {
       location.reload()

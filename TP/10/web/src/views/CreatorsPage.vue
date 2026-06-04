@@ -1,14 +1,15 @@
 <template>
   <div>
-    <h1 class="text-2xl font-bold font-title text-gray-900 mb-6">Creadores</h1>
+    <h1 class="text-2xl font-bold text-gray-900 mb-6">Creadores</h1>
 
     <div v-if="loading" class="text-gray-500">Cargando creadores...</div>
 
-    <div
-      v-else-if="error"
-      class="px-4 py-3 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg"
-    >
+    <div v-else-if="error" class="px-4 py-3 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg">
       {{ error }}
+    </div>
+
+    <div v-else-if="!props.factoryABI || !props.factoryAddress" class="text-gray-500">
+      Esperando datos del contrato...
     </div>
 
     <div v-else-if="creators.length === 0" class="text-gray-500">
@@ -35,30 +36,27 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from "vue"
+import { ref, watch } from "vue"
 import { ethers } from "ethers"
 
-const props = defineProps(["apiUrl", "hardhatUrl"])
+const props = defineProps(["apiUrl", "hardhatUrl", "factoryABI", "factoryAddress"])
 
 const creators = ref([])
-const loading = ref(true)
+const loading = ref(false)
 const error = ref(null)
 
-const FACTORY_ABI = [
-  "function creatorsCount() view returns (uint256)",
-  "function creatorsList(uint256 index) view returns (address)",
-]
+async function loadCreators() {
+  if (!props.factoryABI || !props.factoryAddress) return
 
-onMounted(async () => {
+  loading.value = true
+  error.value = null
+
   try {
-    const addrRes = await fetch(`${props.apiUrl}/contract-address`)
-    if (!addrRes.ok) throw new Error("No se pudo obtener la dirección del contrato")
-    const { address } = await addrRes.json()
-
     const provider = new ethers.JsonRpcProvider(props.hardhatUrl)
-    const contract = new ethers.Contract(address, FACTORY_ABI, provider)
+    const contract = new ethers.Contract(props.factoryAddress, props.factoryABI, provider)
 
     const count = await contract.creatorsCount()
+
     const list = []
     for (let i = 0; i < count; i++) {
       const addr = await contract.creatorsList(i)
@@ -70,5 +68,6 @@ onMounted(async () => {
   } finally {
     loading.value = false
   }
-})
+}
+
 </script>

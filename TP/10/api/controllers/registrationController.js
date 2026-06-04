@@ -6,11 +6,29 @@ import { getDb } from "../database/database.js";
 import * as registrationsRepository from "../database/repository/registrationsRepository.js";
 import { ERROR_REGISTRY } from "../utils/errors.js";
 import { factoryContract } from "../api.js";
-
+import { domain } from "../api.js";
 const REGISTER_PREFIX = "registerPOST";
 const PATCH_PREFIX = "registrationsPATCH";
 const AUTHORIZE_PREFIX = "authorizePOST";
 const UNAUTHORIZE_PREFIX = "unauthorizePOST";
+
+const types = {
+  RegisterRequest: [
+    { name: "operation", type: "string" },
+    { name: "contract", type: "address" },
+    { name: "nonce", type: "uint256" },
+    { name: "name", type: "string" },
+  ],
+};
+
+const typesAdmin = {
+  AdminActionRequest: [
+    { name: "operation", type: "string" },
+    { name: "contract", type: "address" },
+    { name: "nonce", type: "uint256" },
+    { name: "target", type: "address" },
+  ],
+};
 
 const CFP_FACTORY_ADDRESS = process.env.CFP_FACTORY_ADDRESS;
 const CFP_ADMIN_ADDRESS = process.env.CFP_ADMIN_ADDRESS.toLowerCase();
@@ -26,18 +44,22 @@ const artifactRaw = fs.readFileSync(abiPath, "utf8");
 const artifactJson = JSON.parse(artifactRaw);
 const factoryABI = artifactJson.abi;
 export async function register(req, res) {
-  const { address,signature } = req.body;
+  const { address, signature } = req.body;
   let name = req.body.name;
-  name = name.trim()
+  name = name.trim();
   const db = getDb();
   const addressLower = address.toLowerCase();
 
   //primero chequeamos con la bd
-  const usuarioExistente = await registrationsRepository.getRegistrationsDb(db, addressLower);
+  const usuarioExistente = await registrationsRepository.getRegistrationsDb(
+    db,
+    addressLower,
+  );
 
   if (usuarioExistente) {
     const estado = usuarioExistente.status;
     // Si está 'archived', se permite el re-registro.
+
     if (estado !== "archived") {
       return res.status(ERROR_REGISTRY["ALREADY_IN_SYSTEM"].status).json({
         id: "ALREADY_IN_SYSTEM",
@@ -46,15 +68,24 @@ export async function register(req, res) {
       });
     }
   }
-  const payloadHex = ethers.solidityPacked(
-    ["string", "address", "uint256", "string"], // Los tipos de datos
-    ["registerPOST", CFP_FACTORY_ADDRESS, 0, name], // Los valores
-  );
-  //este mensaje tiene solo el address del pibe, no hace falta hacer tanto bochinche
-  const messageBytes = ethers.getBytes(payloadHex);
+
+  const nonce = usuarioExistente ? usuarioExistente.nonce : 0; // si nunca se registor su nonce arranca en 0
+  //armado de la 712
+  const message = {
+    operation: "register",
+    contract: CFP_FACTORY_ADDRESS.toLowerCase(),
+    nonce,
+    name,
+  };
+
   let msgSignerAddress;
   try {
-    msgSignerAddress = ethers.verifyMessage(messageBytes, signature); //aca descubro quien firmo ese message
+    msgSignerAddress = ethers.verifyTypedData(
+      domain,
+      types,
+      message,
+      signature,
+    ); //aca descubro quien firmo ese message
   } catch (e) {
     //console.error(e);
     return res.status(ERROR_REGISTRY["INVALID_SIGNATURE"].status).json({
@@ -70,18 +101,28 @@ export async function register(req, res) {
     });
   }
   try {
-    let status = 'pending';
+    let status = "pending";
     let isRegistered = await factoryContract.isRegistered(addressLower);
     if (isRegistered) status = "registered";
     let isAuthorized = await factoryContract.isAuthorized(addressLower);
-    if (isAuthorized) status = 'authorized'
+    if (isAuthorized) status = "authorized";
 
     if (usuarioExistente) {
       // Caso: Re-registro de una cuenta archivada
-      await registrationsRepository.updateRegistrationsDb(db, addressLower, name, status);
+      await registrationsRepository.updateRegistrationsDb(
+        db,
+        addressLower,
+        name,
+        status,
+      );
     } else {
       // Caso: Cuenta completamente nueva
-      await registrationsRepository.insertRegistrationsDb(db, addressLower, status, name);
+      await registrationsRepository.insertRegistrationsDb(
+        db,
+        addressLower,
+        status,
+        name,
+      );
     }
 
     res.status(200).json({
@@ -127,7 +168,10 @@ export async function authorizedAddress(req, res) {
 export async function registrationsGet(req, res) {
   const db = getDb();
   let address = req.params.address.toLowerCase();
-  const registration = await registrationsRepository.getRegistrationsDb(db, address);
+  const registration = await registrationsRepository.getRegistrationsDb(
+    db,
+    address,
+  );
   if (registration) {
     //ya esta en la bd
     return res.status(200).json({
@@ -137,6 +181,15 @@ export async function registrationsGet(req, res) {
       name: registration.name,
     });
   } else {
+    const isRegistered = await factoryContract.isRegistered(address); //quedo en pending
+
+    if (!isRegistered) {
+      return res.status(200).json({
+        id: "OK",
+        status: "pending",
+      });
+    }
+
     const isAuthorized = await factoryContract.isAuthorized(address);
     if (isAuthorized) {
       return res.status(200).json({
@@ -144,26 +197,27 @@ export async function registrationsGet(req, res) {
         status: "authorized",
       });
     }
-    const isRegistered = await factoryContract.isRegistered(address); //quedo en pending
     if (isRegistered) {
       return res.status(200).json({
         id: "OK",
         status: "registered",
       });
     }
-    if (!isRegistered && (await factoryContract.createdByCount(address))) {
-      //aca significa que el pibe llego a estar registraod y lo baneraon
-      return res.status(200).json({
-        id: "OK",
-        status: "archived",
-      });
-    } else {
-      return res.status(200).json({
-        id: "OK",
-        status: "pending",
-      });
-    }
   }
+}
+
+
+export async function registrationsGetAll(req, res) {
+  const db = getDb();
+  const allRegistrations = await registrationsRepository.getAllRegistrationsDb(db);
+  return res.status(200).json(
+    allRegistrations.map(r => ({
+      address: r.address,
+      name: r.name,
+      nonce: Number(r.nonce),
+      status: r.status,
+    }))
+  );
 }
 
 export async function registrationsPatch(req, res) {
@@ -172,18 +226,27 @@ export async function registrationsPatch(req, res) {
   let signature = req.body.signature;
   let newName = req.body.name.trim();
 
-  const registration = await registrationsRepository.getRegistrationsDb(db, address);
+  const registration = await registrationsRepository.getRegistrationsDb(
+    db,
+    address,
+  );
   if (registration) {
-    //ya esta en la bd
-    const payloadHex = ethers.solidityPacked(
-      ["string", "address", "uint256", "string"],
-      [PATCH_PREFIX, CFP_FACTORY_ADDRESS, registration.nonce, newName],
-    ); //aca concateno todo
-    const messageBytes = ethers.getBytes(payloadHex);
+    let nonce = registration.nonce;
+    const message = {
+      operation: "register",
+      contract: CFP_FACTORY_ADDRESS.toLowerCase(),
+      nonce,
+      name: newName,
+    };
+
     let msgSignerAddress;
     try {
-      msgSignerAddress = ethers.verifyMessage(messageBytes, signature); //aca descubro quien firmo ese message
-      // console.log(`Firma verificada. Creador asignado: ${msgSignerAddress}`);
+      msgSignerAddress = ethers.verifyTypedData(
+        domain,
+        types,
+        message,
+        signature,
+      ); //aca descubro quien firmo ese message      // console.log(`Firma verificada. Creador asignado: ${msgSignerAddress}`);
     } catch (e) {
       return res.status(ERROR_REGISTRY["INVALID_SIGNATURE"].status).json({
         id: "INVALID_SIGNATURE",
@@ -196,7 +259,11 @@ export async function registrationsPatch(req, res) {
         message: ERROR_REGISTRY["INVALID_SIGNATURE"].message,
       });
     }
-    await registrationsRepository.updateNameRegistrationsDb(db, newName, address);
+    await registrationsRepository.updateNameRegistrationsDb(
+      db,
+      newName,
+      address,
+    );
 
     return res.status(200).json({
       id: "OK",
@@ -210,9 +277,16 @@ export async function registrationsPatch(req, res) {
   }
 }
 
+export async function getAdminAddress(req, res) {
+  return res.status(200).json({ address: CFP_ADMIN_ADDRESS });
+}
+
 export async function getAdminNonce(req, res) {
   const db = getDb();
-  const admin = await registrationsRepository.getRegistrationsDb(db, CFP_ADMIN_ADDRESS);
+  const admin = await registrationsRepository.getRegistrationsDb(
+    db,
+    CFP_ADMIN_ADDRESS,
+  );
   if (!admin) {
     return res
       .status(500)
@@ -230,17 +304,28 @@ export async function authorize(req, res) {
   const address = req.params.address.toLowerCase();
   const db = getDb();
 
-  let admin = await registrationsRepository.getRegistrationsDb(db, CFP_ADMIN_ADDRESS);
+  let admin = await registrationsRepository.getRegistrationsDb(
+    db,
+    CFP_ADMIN_ADDRESS,
+  );
   const nonceAdmin = admin.nonce;
 
-  const payloadHex = ethers.solidityPacked(
-    ["string", "address", "uint256", "address"],
-    [AUTHORIZE_PREFIX, CFP_FACTORY_ADDRESS, nonceAdmin, address],
-  );
-  const messageBytes = ethers.getBytes(payloadHex);
+  //armado de la 712
+  const message = {
+    operation: "authorize",
+    contract: CFP_FACTORY_ADDRESS.toLowerCase(),
+    nonce: nonceAdmin,
+    target: address,
+  };
+
   let msgSignerAddress;
   try {
-    msgSignerAddress = ethers.verifyMessage(messageBytes, signature);
+    msgSignerAddress = ethers.verifyTypedData(
+      domain,
+      typesAdmin,
+      message,
+      signature,
+    );
   } catch (e) {
     return res.status(ERROR_REGISTRY["INVALID_SIGNATURE"].status).json({
       id: "INVALID_SIGNATURE",
@@ -275,8 +360,15 @@ export async function authorize(req, res) {
   }
 
   try {
-    await registrationsRepository.updateRegistrationsStatusDb(db, address, "authorized");
-    await registrationsRepository.incrementNonceRegistrationsDb(db,CFP_ADMIN_ADDRESS);
+    await registrationsRepository.updateRegistrationsStatusDb(
+      db,
+      address,
+      "authorized",
+    );
+    await registrationsRepository.incrementNonceRegistrationsDb(
+      db,
+      CFP_ADMIN_ADDRESS,
+    );
   } catch (error) {
     console.error(error);
     return res.status(500).json({
@@ -296,16 +388,28 @@ export async function unauthorize(req, res) {
   const address = req.params.address.toLowerCase();
   const db = getDb();
 
-  let admin = await registrationsRepository.getRegistrationsDb(db, CFP_ADMIN_ADDRESS);
-  const nonceAdmin = admin.nonce;
-  const payloadHex = ethers.solidityPacked(
-    ["string", "address", "uint256", "address"],
-    [UNAUTHORIZE_PREFIX, CFP_FACTORY_ADDRESS, nonceAdmin, address],
+  let admin = await registrationsRepository.getRegistrationsDb(
+    db,
+    CFP_ADMIN_ADDRESS,
   );
-  const messageBytes = ethers.getBytes(payloadHex);
+  const nonceAdmin = admin.nonce;
+
+  //armado de la 712
+  const message = {
+    operation: "unauthorize",
+    contract: CFP_FACTORY_ADDRESS.toLowerCase(),
+    nonce: nonceAdmin,
+    target: address,
+  };
+
   let msgSignerAddress;
   try {
-    msgSignerAddress = ethers.verifyMessage(messageBytes, signature);
+    msgSignerAddress = ethers.verifyTypedData(
+      domain,
+      typesAdmin,
+      message,
+      signature,
+    );
   } catch (e) {
     return res.status(ERROR_REGISTRY["INVALID_SIGNATURE"].status).json({
       id: "INVALID_SIGNATURE",
@@ -326,16 +430,10 @@ export async function unauthorize(req, res) {
       message: ERROR_REGISTRY["NOT_REGISTERED"].message,
     });
   }
-  if (target.status === "archived") {
-    return res.status(ERROR_REGISTRY["NOT_REGISTERED"].status).json({
-      id: "NOT_REGISTERED",
-      message: ERROR_REGISTRY["NOT_REGISTERED"].message,
-    });
-  }
 
   try {
     const tx = await factoryContract.unauthorize(address);
-  //  await tx.wait();
+    //  await tx.wait();
   } catch (error) {
     console.error(error);
     return res.status(500).json({
@@ -345,12 +443,11 @@ export async function unauthorize(req, res) {
   }
 
   try {
-    if (await factoryContract.createdByCount(address) == 0) {
-      await registrationsRepository.deleteRegistrationsDb(db, address);
-    } else {
-      await registrationsRepository.updateRegistrationsStatusDb(db, address, "archived");
-    }
-    await registrationsRepository.incrementNonceRegistrationsDb(db, CFP_ADMIN_ADDRESS);
+    await registrationsRepository.updateRegistrationsStatusDb(db, address, "pending");
+    await registrationsRepository.incrementNonceRegistrationsDb(
+      db,
+      CFP_ADMIN_ADDRESS,
+    );
   } catch (error) {
     console.error(error);
     return res.status(500).json({

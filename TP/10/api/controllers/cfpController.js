@@ -6,9 +6,8 @@ import { getDb } from "../database/database.js";
 import * as callsRepository from "../database/repository/callsRepository.js";
 import * as proposalRepository from "../database/repository/proposalRepository.js";
 import { ERROR_REGISTRY } from "../utils/errors.js";
-import { factoryContract, wallet } from "../api.js";
+import { domain, factoryContract, wallet } from "../api.js";
 import { verifyMerkleProofManual } from "../utils/merkel.js";
-
 const CREATE_PREFIX = "createPOST";
 
 const CFP_FACTORY_ADDRESS = process.env.CFP_FACTORY_ADDRESS;
@@ -48,20 +47,39 @@ export async function create(req, res) {
     });
   }
 
-  if (!ethers.isHexString(signature) || ethers.getBytes(signature).length !== 65) {
+  if (
+    !ethers.isHexString(signature) ||
+    ethers.getBytes(signature).length !== 65
+  ) {
     return res.status(ERROR_REGISTRY["INVALID_SIGNATURE"].status).json({
       id: "INVALID_SIGNATURE",
       message: ERROR_REGISTRY["INVALID_SIGNATURE"].message,
     });
   }
-  const payloadHex = ethers.solidityPacked(
-    ["string", "address", "bytes32"],
-    [CREATE_PREFIX, CFP_FACTORY_ADDRESS, callId],
-  ); //aca concateno todo
-  const messageBytes = ethers.getBytes(payloadHex);
+
+  //armado de la 712
+  const types = {
+    CreateRequest: [
+      { name: "operation", type: "string" },
+      { name: "contract", type: "address" },
+      { name: "callId", type: "bytes32" },
+    ],
+  };
+  const message = {
+    operation: "create",
+    contract: CFP_FACTORY_ADDRESS.toLowerCase(),
+    callId: callId.toLowerCase(),
+  };
+
   let msgSignerAddress;
+
   try {
-    msgSignerAddress = ethers.verifyMessage(messageBytes, signature); //aca descubro quien firmo ese message
+    msgSignerAddress = ethers.verifyTypedData(
+      domain,
+      types,
+      message,
+      signature,
+    ); //aca descubro quien firmo ese message
     // console.log(`Firma verificada. Creador asignado: ${msgSignerAddress}`);
   } catch (e) {
     // console.error(e);
@@ -71,7 +89,9 @@ export async function create(req, res) {
     });
   }
   //check de que este athorized
-  const authorized = await factoryContract.isAuthorized(msgSignerAddress.toLowerCase());
+  const authorized = await factoryContract.isAuthorized(
+    msgSignerAddress.toLowerCase(),
+  );
   if (!authorized)
     return res.status(ERROR_REGISTRY["UNAUTHORIZED"].status).json({
       id: "UNAUTHORIZED",
@@ -189,8 +209,7 @@ export async function verifyMerkel(req, res) {
     const leafHex = leaf.toLowerCase();
     const proofHex = proof.map((p) => p.toLowerCase());
 
-    const isValid = verifyMerkleProofManual(proofHex, rootHex, leafHex)
-   
+    const isValid = verifyMerkleProofManual(proofHex, rootHex, leafHex);
 
     return res.status(200).json({ id: "OK", message: "OK", valid: isValid });
   } catch (error) {
@@ -263,7 +282,11 @@ export async function proposalData(req, res) {
     let blockNumber = Number(proposalData.blockNumber);
     let sender = proposalData.sender;
     let timestamp = isoDateString;
-    let proposalDb = await proposalRepository.getProposalsDb(db, callId, proposal);
+    let proposalDb = await proposalRepository.getProposalsDb(
+      db,
+      callId,
+      proposal,
+    );
     if (!proposalDb) {
       res.status(200).json({
         blockNumber,
@@ -273,11 +296,15 @@ export async function proposalData(req, res) {
       });
     } else {
       let proof = JSON.parse(proposalDb.proof);
-      const titleHash = ethers.keccak256(ethers.toUtf8Bytes(proposalDb.title.trim()));
-      let descHash = '';
-      if(proposalDb.description)
-        descHash = ethers.keccak256(ethers.toUtf8Bytes(proposalDb.description.trim()));
-      
+      const titleHash = ethers.keccak256(
+        ethers.toUtf8Bytes(proposalDb.title.trim()),
+      );
+      let descHash = "";
+      if (proposalDb.description)
+        descHash = ethers.keccak256(
+          ethers.toUtf8Bytes(proposalDb.description.trim()),
+        );
+
       res.status(200).json({
         blockNumber,
         sender,
@@ -347,6 +374,7 @@ export function contractAddress(req, res) {
     address: factoryContract.target,
   });
 }
+
 export async function contractOwner(req, res) {
   try {
     const ownerAddress = await factoryContract.owner();
