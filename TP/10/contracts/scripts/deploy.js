@@ -17,9 +17,8 @@ import { fileURLToPath } from "url";
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
 const RPC_URL = process.argv[2] ?? "http://127.0.0.1:8545";
-const MNEMONIC =
-  process.env.CFP_MNEMONIC ??
-  "test test test test test test test test test test test junk";
+const MNEMONIC = process.env.CFP_MNEMONIC;
+const MNEMONIC_ADMIN = process.env.CFP_MNEMONIC_ADMIN ?? "vague sister random solution wagon style mom alter truly code wisdom winter";
 
 const { abi, bytecode } = JSON.parse(
   readFileSync(
@@ -28,21 +27,22 @@ const { abi, bytecode } = JSON.parse(
   ),
 );
 
-const provider = new ethers.JsonRpcProvider(RPC_URL,undefined, {
+const provider = new ethers.JsonRpcProvider(RPC_URL, undefined, {
   cacheTimeout: -1,
 });
 const deployer = ethers.HDNodeWallet.fromPhrase(MNEMONIC).connect(provider);
-const funder = ethers.HDNodeWallet
-  .fromPhrase(
-    MNEMONIC,
-    undefined,
-    "m/44'/60'/0'/0/1"
-  )
-  .connect(provider);
+const funder = ethers.HDNodeWallet.fromPhrase(
+  MNEMONIC,
+  undefined,
+  "m/44'/60'/0'/0/1",
+).connect(provider);
 
-const walletApi = ethers.Wallet.createRandom();
+//const walletApi = ethers.Wallet.createRandom();
+const walletApi =ethers.HDNodeWallet.fromPhrase(MNEMONIC_ADMIN).connect(provider);
+
 const mnemonicApi = walletApi.mnemonic.phrase; // Las 12 palabras
 const adminAddress = walletApi.address; // Cuenta #0 (Administrador)
+
 
 console.log(`Deploying CFPFactory from ${deployer.address} on ${RPC_URL}...`);
 
@@ -51,7 +51,7 @@ const contract = await factory.deploy(adminAddress);
 await contract.waitForDeployment();
 const address = await contract.getAddress();
 
-
+/*
 console.log(`\n[2] Transfiriendo 8000 ETH desde el nodo local hacia el Administrador...`);
 const fundTx = await funder.sendTransaction({
   to: adminAddress,
@@ -59,7 +59,7 @@ const fundTx = await funder.sendTransaction({
 });
 await fundTx.wait(); // Esperamos a que el bloque confirme la transferencia
 console.log(`    ¡Fondeo completado con éxito!`);
-
+*/
 
 console.log(`CFPFactory deployed at: ${address}`);
 console.log(`\nExport para el TP:`);

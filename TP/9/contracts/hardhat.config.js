@@ -12,4 +12,15 @@ export default defineConfig({
     hardhatNetworkHelpers,
   ],
   solidity: "0.8.19",
+  networks: {
+    node: {
+      type: "edr-simulated", // Le avisa al motor moderno que es el nodo local
+      accounts: {
+        mnemonic: process.env.CFP_MNEMONIC,
+        path: "m/44'/60'/0'/0",
+        initialIndex: 0,
+        count: 20,
+      },
+    },
+  },
 });

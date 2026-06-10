@@ -6,6 +6,10 @@
       Conectá tu wallet para ver tu dashboard.
     </div>
 
+    <div v-else-if="role === 'admin'" class="px-4 py-3 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg">
+      El panel de creador no está disponible para la cuenta administradora.
+    </div>
+
     <div v-else-if="loading" class="text-gray-500">Cargando información…</div>
 
     <div v-else-if="error" class="px-4 py-3 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg">
@@ -75,7 +79,7 @@ import axios from "axios"
 import RegistrationStatus from "../components/RegistrationStatus.vue"
 import { signRegisterRequest } from "../utils/signatures.js"
 
-const props = defineProps(["account", "signer", "apiUrl", "hardhatUrl", "factoryAddress"])
+const props = defineProps(["account", "signer", "role", "apiUrl", "hardhatUrl", "factoryAddress"])
 
 const loading = ref(true)
 const error = ref(null)

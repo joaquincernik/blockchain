@@ -6,6 +6,77 @@ El contrato `CFPFactory` implementa una factoría que crea instancias del contra
 
 A los efectos de poder probar este práctico, deberán prever un mecanismo de despliegue en un nodo local (desplegado por ejemplo con `npx hardhat node`). El mecanismo de despliegue puede ser mediante `ignition` o un script *ad hoc*.
 
+## Deploy
+
+### 1 - Network hardhat
+
+La red se levanta utilizando el mnemonic que le pasamos como variable de entorno llamada `CFP_MNEMONIC`, o usa el mnemonic por defecto de hardhat.
+Para correr la network hardhat realizamos lo siguiente, ubicados dentro de la carpeta de `/contracts`.
+```bash
+npx hardhat node
+```
+
+o le pasamos un mnemonic por defecto
+```bash
+CFP_MNEMONIC="fury fall enforce tomorrow skull monitor light link evidence sudden game view" npx hardhat node
+```
+
+### 2 - Deploy del contrato
+
+Consume la misma variable de entorno que la network
+```bash
+CFP_MNEMONIC="fury fall enforce tomorrow skull monitor light link evidence sudden game view" npm run deploy
+```
+
+Antes de desplegar el contrato, el mismo script se encarga de generar una cuenta de `admin` random para asociarla al contrato. Luego desde la cuenta /1 le transfiere fondos suficientes para poder operar despues.
+
+Una vez desplegado devolvera las siguientes variables que nos interesa guardar para despues:
+* `CFP_FACTORY_ADDRESS`= direccion del contrato desplegado
+* `CFP_MNEMONIC_ADMIN`= el mnemonic de donde se genero el usuario admin (*esto lo usamos luego en las pruebas*)
+* `CFP_ADMIN_ADDRESS`= el address del admin que se asocio al contrato (*esto lo usamos luego en la api*)
+* `CFP_MNEMONIC`= el mnemonic que ya utilizamos anteriormente
+
+*ejemplo de salida*
+```bash
+CFP_MNEMONIC="fury fall enforce tomorrow skull monitor light link evidence sudden game view" npm run deploy
+
+> cfp@1.0.0 deploy
+> hardhat compile && node scripts/deploy.js
+
+No contracts to compile
+Deploying CFPFactory from 0xb2975F8983cCC04467c488a152817f391C2FB9d9 on http://127.0.0.1:8545...
+
+[2] Transfiriendo 8000 ETH desde el nodo local hacia el Administrador...
+    ¡Fondeo completado con éxito!
+CFPFactory deployed at: 0x2995f2f4d9A91f6AE71433Fb069Ae3196dDEa8ab
+
+Export para el TP:
+  export CFP_FACTORY_ADDRESS=0x2995f2f4d9A91f6AE71433Fb069Ae3196dDEa8ab
+  export CFP_MNEMONIC_ADMIN="vague sister random solution wagon style mom alter truly code wisdom winter"
+  export CFP_ADMIN_ADDRESS=0xD8e7ba4D3d379C4dfF15F321AC8e1C13a80EdEB5
+  export CFP_MNEMONIC="fury fall enforce tomorrow skull monitor light link evidence sudden game view"
+```
+### 3 - Generacion de cuenta random
+
+Considere de utilidad para luego ejecutar pruebas, tener un script que genere un mnemonic random para asociarlo luego en Metamask.
+```bash
+node generar-mnemonic-random.js
+```
+
+*ejemplo de salida*
+```bash
+node generar-mnemonic-random.js 
+Mnemonic (frase semilla):
+unlock build aerobic save fuel fantasy forget artefact unique latin fold hint
+
+Address (cuenta):
+0xabDBb382fFbCd039f61462F1cE3DE8AEaFBc406d
+
+Private Key:
+0x6271ac98d509c8c4b588bd82f58997375227d88e3905884eab6a7afc4b27dbb2
+
+```
+
 ## Contratos
 
 ### `CFP`

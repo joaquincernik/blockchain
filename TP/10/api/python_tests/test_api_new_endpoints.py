@@ -54,14 +54,6 @@ registrations_list_schema = {
     "items": registrations_list_item_schema,
 }
 
-fonder_schema = {
-    "type": "object",
-    "properties": {
-        "recibo": {"type": "object"},
-    },
-    "required": ["recibo"],
-}
-
 address_schema = {
     "type": "object",
     "properties": {
@@ -165,62 +157,6 @@ def test_registrations_list_with_data() -> None:
     assert entry["name"] == "List Test User"
     assert entry["nonce"] >= 1
     assert entry["status"] in ("pending", "registered")
-
-
-# ---------------------------------------------------------------------------
-# GET /fonder/:address
-# ---------------------------------------------------------------------------
-
-
-def test_fonder_valid_address() -> None:
-    """Prueba que /fonder/:address fondee una cuenta nueva."""
-    account = Web3().eth.account.create()
-    balance_before = get_balance(account.address)
-    assert balance_before == 0
-
-    response = requests.get(url("fonder", account.address), timeout=15)
-    assert response.status_code == 200
-    validate(instance=response.json(), schema=fonder_schema)
-    recibo = response.json()["recibo"]
-    assert recibo["status"] == 1, "La transacción de fondeo no fue exitosa"
-
-
-def test_fonder_balance_increased() -> None:
-    """Prueba que el balance aumente exactamente en 100 ETH."""
-    account = Web3().eth.account.create()
-    response = requests.get(url("fonder", account.address), timeout=15)
-    assert response.status_code == 200
-
-    balance_after = get_balance(account.address)
-    assert balance_after == Web3.to_wei(100, "ether"), \
-        f"Balance esperado: 100 ETH, obtenido: {Web3.from_wei(balance_after, 'ether')} ETH"
-
-
-def test_fonder_unknown_address() -> None:
-    """Prueba que /fonder/:address funcione también para direcciones sin fondos."""
-    account = Web3().eth.account.create()
-    response = requests.get(url("fonder", account.address), timeout=15)
-    assert response.status_code == 200
-    assert response.json()["recibo"]["status"] == 1
-
-
-def test_fonder_invalid_address() -> None:
-    """Prueba que /fonder/:address rechace direcciones inválidas."""
-    addresses = [
-        "x",
-        "0",
-        "0x",
-        "0x0",
-        random_address()[:-1],
-        random_address()[:-2],
-        random_hash(),
-    ]
-    for address in addresses:
-        response = requests.get(url("fonder", address), timeout=3)
-        assert APPLICATION_JSON in response.headers["Content-type"]
-        assert response.status_code == 400
-        validate(instance=response.json(), schema=message_schema)
-        assert response.json()["message"].startswith(messages.INVALID_ADDRESS)
 
 
 # ---------------------------------------------------------------------------

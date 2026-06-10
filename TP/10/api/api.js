@@ -1,6 +1,7 @@
 import express from "express";
 import path from "path";
 import fs from "fs";
+import { unlink } from "fs/promises";
 import { fileURLToPath } from "url";
 import { ethers } from "ethers";
 import cors from "cors";
@@ -23,7 +24,7 @@ import * as cfpController from "./controllers/cfpController.js";
 import * as registrationController from "./controllers/registrationController.js";
 import * as proposalController from "./controllers/proposalController.js";
 
-import { initDb } from "./database/database.js";
+import { initDb, closeDb } from "./database/database.js";
 import * as callsRepository from "./database/repository/callsRepository.js";
 import * as registrationsRepository from "./database/repository/registrationsRepository.js";
 const app = express();
@@ -108,24 +109,6 @@ app.get("/contract-abi", (req, res) => {
     factoryABI,
   });
 }); // NEWWWW
-app.get("/fonder/:address", validateAddressParam, async (req, res) => {
-  try {
-    const tx = await wallet.sendTransaction({
-      to: req.params.address.toLowerCase(),
-      value: ethers.parseEther("100.0"),
-    });
-    let recibo = await tx.wait();
-    res.status(200).json({
-      recibo,
-    });
-  } catch (e) {
-    console.error(e);
-    res.status(500).json({
-      id: "INTERNAL ERROR",
-    });
-  }
-});
-
 app.get("/contract-owner", cfpController.contractOwner);
 //---------------------------------------------------
 
@@ -189,7 +172,13 @@ app.get("/proposal-data/:call_id/:proposal", cfpController.proposalData);
 
 async function handle(evt, db) {
   try {
+    console.log('====================================');
+    console.log("escuhce algooooo");
+    console.log('====================================');
     if (evt.eventName == "CreatorRegistered") {
+      console.log('====================================');
+      console.log("registraa");
+      console.log('====================================');
       let addressRegistred = evt.args[0].toLowerCase();
       let registrationDb = await registrationsRepository.getRegistrationsDb(
         db,
@@ -230,10 +219,20 @@ async function handle(evt, db) {
     console.error(`Error procesando evento ${evt.eventName}:`, error);
   }
 }
-async function polling(db) {
-  // ethers v6 — estrategia poll
-  let lastBlock = await provider.getBlockNumber();
+async function deleteDatabase() {
+  await closeDb();
   try {
+    await unlink(CFP_DB_PATH);
+    console.log(`Base de datos eliminada: ${CFP_DB_PATH}`);
+  } catch (err) {
+    if (err.code !== "ENOENT") {
+      console.error("Error al eliminar la base de datos:", err.message);
+    }
+  }
+}
+async function polling(db) {
+  try {
+    let lastBlock = await provider.getBlockNumber();
     while (true) {
       await new Promise((r) => setTimeout(r, 1000));
       const currentBlock = await provider.getBlockNumber();
@@ -242,15 +241,14 @@ async function polling(db) {
           "*",
           lastBlock + 1,
           currentBlock,
-        )) //todos los eventos de creator registered entre el last block + 1 y el current
+        ))
           await handle(evt, db);
         lastBlock = currentBlock;
       }
     }
   } catch (err) {
-    // Al capturar el error ADENTRO del while, si el nodo parpadea o falla algo,
-    // el bucle no muere y continuará intentándolo en el próximo segundo.
-    console.error("Error intermitente en el bucle de polling:", err.message);
+    console.error("El nodo Hardhat parece estar caído. Eliminando base de datos...", err.message);
+    await deleteDatabase();
   }
 }
 app.listen(PORT, async () => {

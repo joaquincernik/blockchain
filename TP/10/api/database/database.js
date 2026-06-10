@@ -21,6 +21,14 @@ export async function initDb(dbPath, adminAddress) {
   return dbInstance;
 }
 
+// Función para cerrar la conexión
+export async function closeDb() {
+  if (dbInstance) {
+    await dbInstance.close();
+    dbInstance = null;
+  }
+}
+
 // Función para obtener la conexión desde otros archivos
 export function getDb() {
   if (!dbInstance) {

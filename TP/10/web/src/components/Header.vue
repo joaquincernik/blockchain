@@ -15,10 +15,10 @@
                    <!--  <RouterLink to="/calls" class="text-gray-600 hover:text-red-600 transition-colors">
                         Llamados
                     </RouterLink> -->
-                    <RouterLink v-if="account" to="/register" class="text-gray-600 hover:text-red-600 transition-colors">
+                    <RouterLink v-if="account && role !== 'admin'" to="/register" class="text-gray-600 hover:text-red-600 transition-colors">
                         Registrarse
                     </RouterLink>
-                    <RouterLink v-if="account" to="/dashboard" class="text-gray-600 hover:text-red-600 transition-colors">
+                    <RouterLink v-if="account && role !== 'admin'" to="/dashboard" class="text-gray-600 hover:text-red-600 transition-colors">
                         Dashboard
                     </RouterLink>
                     <RouterLink v-if="role === 'admin'" to="/admin" class="text-gray-600 hover:text-red-600 transition-colors">

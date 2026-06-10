@@ -75,16 +75,6 @@ async function accountsChanged(accounts) {
   }
   account.value = getAddress(accounts[0])
   signer.value = await ethers.getSigner(accounts[0])
-
-  //vemos tema fondos
-  try {
-    const balance = await ethers.getBalance(account.value)
-    if (balance === 0n) {
-      await axios.get(`${props.apiUrl}/fonder/${account.value}`)
-    }
-  } catch (err) {
-    console.error("Error al cargar fondos :", err)
-  }
 }
 
 function disconnect() {
