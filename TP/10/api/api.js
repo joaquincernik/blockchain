@@ -144,6 +144,8 @@ app.patch(
 app.get("/admin/nonce", registrationController.getAdminNonce);
 app.get("/admin/address", registrationController.getAdminAddress);
 app.get("/admin/pending-creators", registrationController.getPendingCreators);
+app.get("/admin/creators", registrationController.adminCreators);
+app.get("/creators", registrationController.creatorsGetAll);
 app.post(
   "/authorize/:address",
   validateHeader,

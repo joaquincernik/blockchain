@@ -10,9 +10,9 @@
       La cuenta administradora no puede registrarse como creador.
     </div>
 
-    <template v-else-if="existingStatus">
+    <template v-else-if="registration.status == 'registered'">
       <div class="px-4 py-3 bg-blue-50 border border-blue-200 text-blue-700 text-sm rounded-lg mb-4">
-        Ya estás registrado. Estado actual: {{ existingStatus }}
+        Ya estás registrado. Estado actual: {{ registration.status }}
       </div>
       <RouterLink to="/dashboard" class="text-red-600 hover:text-red-700 text-sm underline">
         Ir al Dashboard
@@ -53,82 +53,76 @@
 </template>
 
 <script setup>
-import { ref, watch } from "vue"
+import { ref } from "vue"
 import { useRouter } from "vue-router"
 import { ethers } from "ethers"
 import axios from "axios"
 import { signRegisterRequest } from "../utils/signatures.js"
+import { storeToRefs } from "pinia"
+import { useBlockchainStore } from "../stores/blockchain"
+import { useContractStore } from "../stores/contract"
+import { useRoleStore } from "../stores/role"
+import { useRegistrationStore } from "../stores/registration"
 
-const props = defineProps(["account", "signer", "apiUrl", "hardhatUrl", "factoryABI", "factoryAddress", "role"])
+const blockchain = useBlockchainStore()
+const contract = useContractStore()
+const { account } = storeToRefs(blockchain)
+const { role } = storeToRefs(useRoleStore())
+const registration = useRegistrationStore()
+
 const router = useRouter()
 
 const name = ref("")
 const submitting = ref(false)
 const step = ref("idle")
 const apiError = ref(null)
-const existingStatus = ref(null)
-
-watch(() => props.account, async () => {
-  existingStatus.value = null
-  if (!props.account) return
-  try {
-    const res = await axios.get(`${props.apiUrl}/registrations/${props.account}`)
-    if (res.data.status) {
-      existingStatus.value = res.data.status
-    }
-  } catch (_) {
-  }
-}, { immediate: true })
 
 async function handleRegister() {
-  if (!props.account || !props.signer || !props.factoryABI || !props.factoryAddress || props.role === "admin") return
+  if (!blockchain.account || !blockchain.signer || !contract.factoryABI || !contract.factoryAddress || role === "admin") return
 
   apiError.value = null
   submitting.value = true
 
   try {
     step.value = "tx"
-    const contract = new ethers.Contract(
-      props.factoryAddress,
-      props.factoryABI,
-      props.signer
+    const c = new ethers.Contract(
+      contract.factoryAddress,
+      contract.factoryABI,
+      blockchain.signer
     )
-    await contract.register()
+    await c.register()
 
     step.value = "sign"
-    //ahora el usaurio se puede volver a registrar, neceisot el nonce verdadero
-    let n = await axios.get(`${props.apiUrl}/registrations/${props.account}`)
-
+    let n = await axios.get(`${contract.apiUrl}/registrations/${blockchain.account}`)
     let nonce = n.data.nonce ?? 0
 
     const signature = await signRegisterRequest(
-      props.signer,
-      props.factoryAddress,
+      blockchain.signer,
+      contract.factoryAddress,
       nonce,
       name.value.trim()
     )
 
     step.value = "api"
-    await axios.post(`${props.apiUrl}/register`, {
-      address: props.account,
+    await axios.post(`${contract.apiUrl}/register`, {
+      address: blockchain.account,
       signature,
       name: name.value.trim(),
     })
 
+    await registration.fetch()
     router.push("/dashboard")
   } catch (err) {
     if (err.code === "ACTION_REJECTED" || err.code === 4001) {
       apiError.value = "Firma rechazada en MetaMask"
       router.push("/dashboard")
-
     } else if (err.reason) {
       apiError.value = err.reason
     } else if (err.response) {
       apiError.value = err.response.data.message || "Error en la API"
     } else {
       apiError.value = err.message || "Error inesperado"
-      console.log(err);
-
+      console.log(err)
     }
   } finally {
     if (apiError.value) {

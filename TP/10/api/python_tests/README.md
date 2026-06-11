@@ -1,172 +1,177 @@
 # Trabajo Práctico 10 - Tests de Python
 
-## Cambios respecto al TP9
+## Stack
 
-### 1. Esquema de firma: EIP-191 → EIP-712
+- **Test runner:** pytest 9
+- **HTTP client:** requests
+- **JSON schema validation:** jsonschema
+- **Blockchain:** web3.py + eth-account + eth_account.messages (EIP-712)
 
-Todas las firmas en los tests migraron de EIP-191 (mensaje plano con prefijo `\x19Ethereum Signed Message`) a EIP-712 (datos tipeados estructurados), para coincidir con la nueva implementación del servidor.
+## Archivos de test
 
-En TP9 se construían mensajes binarios planos del estilo:
+| Archivo | Tests | Dependencias | Propósito |
+|---------|-------|-------------|-----------|
+| `test_apiserver.py` | ~80 tests | — | Suite principal. Prueba todos los endpoints de registro, autorización, update, llamados, propuestas y Merkle proofs. Define fixtures y helpers compartidos |
+| `test_api_new_endpoints.py` | 10 tests | `test_apiserver` | Endpoints nuevos del TP10: `GET /contract-abi`, `GET /admin/address`, `GET /registrations` |
+| `test_etapa_2.py` | 11 tests | `test_apiserver` | Endpoints públicos de Stage 2: `GET /calls`, `GET /creators`, `GET /admin/creators` |
+| `test_onchain_state.py` | 2 tests | `test_apiserver` | Verifica que la API refleje cambios hechos directamente on-chain (sin pasar por la API) |
 
-```python
-REGISTER_PREFIX = b"registerPOST"
-msg = REGISTER_PREFIX + bytes.fromhex(contract_address[2:]) + (0).to_bytes(32, "big") + name.encode("utf-8")
-signature = sign_bytes(msg, account)
-```
+## Fixtures principales
 
-En TP10 se usa `encode_typed_data` de `eth_account.messages`:
+Definidas en `test_apiserver.py` y disponibles en todos los archivos via `pytest_plugins = ["test_apiserver"]`:
 
-```python
-domain = make_domain(contract_address)
-types = REGISTER_TYPES
-message = {"operation": "register", "contract": contract_address.lower(), "nonce": 0, "name": name}
-signature = sign_typed_data(domain, types, message, account)
-```
+| Fixture | Scope | Descripción |
+|---------|-------|-------------|
+| `settle_hardhat` | function (autouse) | Mina un bloque vacío después de cada test para evitar nonces stale en Hardhat |
+| `authorized_accounts` | session | Crea 10 cuentas nuevas, las fondea, registra on-chain y vía API, y las autoriza (owner firma). Reutilizado por todos los tests |
+| `created_calls` | session | Depende de `authorized_accounts`. Crea un llamado por cada cuenta autorizada (POST /create + send_create_tx) y espera confirmación on-chain |
+| `verifier_contract` | session | Despliega el contrato MerkleVerifier (OpenZeppelin) una vez por sesión. Verifica SHA-256 del .sol contra el .json compilado |
 
-#### Funciones eliminadas
+## Helpers compartidos (en `test_apiserver.py`)
 
-- `sign(message: str, account)` — firmaba con `encode_defunct(hexstr=...)`
-- `sign_bytes(message: bytes, account)` — firmaba con `encode_defunct(primitive=...)`
-- Las constantes `CREATE_PREFIX`, `REGISTER_PREFIX`, `UPDATE_PREFIX`, `AUTHORIZE_PREFIX`, `UNAUTHORIZE_PREFIX`
+### Conexión
 
-#### Funciones agregadas
+| Función | Descripción |
+|---------|-------------|
+| `get_w3()` | Instancia global de Web3 |
+| `get_factory_contract()` | Retorna `(contract, owner_account)` para interactuar directo con el contrato |
+| `get_funder_account()` | Cuenta índice 1 de `CFP_MNEMONIC` (para fondear) |
+| `get_admin_account()` | Cuenta de `CFP_MNEMONIC_ADMIN` (índice 0) |
+| `get_contract_address()` | `GET /contract-address` |
+| `get_contract_owner()` | `GET /contract-owner` |
+| `fund_account(address)` | Transfiere 0.01 ETH desde el funder |
 
-- `make_domain(contract_address)` — construye el dominio EIP-712 con `{"name": "CFP API", "version": "1", "chainId": 31337, "verifyingContract": address}`
-- `sign_typed_data(domain, types, message, account)` — firma usando `encode_typed_data` + `account.sign_message()`
-- Las constantes `DOMAIN_TEMPLATE`, `REGISTER_TYPES`, `ADMIN_TYPES`, `CREATE_TYPES`
+### EIP-712
 
-#### Funciones modificadas
+| Función | Descripción |
+|---------|-------------|
+| `make_domain(contract_address)` | Construye dominio EIP-712 |
+| `sign_typed_data(domain, types, message, account)` | Firma datos tipeados |
+| `make_register_message(contract, name)` | Mensaje para `POST /register` |
+| `make_update_message(contract, nonce, name)` | Mensaje para `PATCH /registrations/:address` |
+| `make_authorize_message(contract, nonce, target)` | Mensaje para `POST /authorize/:address` |
+| `make_unauthorize_message(contract, nonce, target)` | Mensaje para `POST /unauthorize/:address` |
+| `make_create_message(contract, call_id)` | Mensaje para `POST /create` |
 
-Las funciones `make_*_message()` ahora retornan una tupla `(domain, types, message_dict)` en lugar de `bytes`:
+### On-chain
 
-| Función | Operación | Tipo EIP-712 |
-|---------|-----------|-------------|
-| `make_register_message` | `"register"` | `RegisterRequest` |
-| `make_update_message` | `"register"` | `RegisterRequest` |
-| `make_authorize_message` | `"authorize"` | `AdminActionRequest` |
-| `make_unauthorize_message` | `"unauthorize"` | `AdminActionRequest` |
-| `make_create_message` | `"create"` | `CreateRequest` |
+| Función | Descripción |
+|---------|-------------|
+| `send_register_tx(account)` | Llama a `contract.register()` directamente |
+| `send_create_tx(account, call_id, closing_time)` | Llama a `factory.create()` directamente |
+| `make_call_id(title, description)` | Computa callId como `keccak256(rlp([title, description]))` |
+| `get_closing_time(past=False)` | Genera fecha aleatoria futura/pasada |
 
-#### Tipos EIP-712
+### API requests
 
-**`CreateRequest`** — registro de llamado (`POST /create`):
+| Función | Endpoint |
+|---------|----------|
+| `url(action, arg=None)` | Construye URL `http://127.0.0.1:5000/{action}/{arg}` |
+| `post_register(address, signature, name)` | `POST /register` |
+| `post_authorize(address, signature)` | `POST /authorize/:address` |
+| `post_unauthorize(address, signature)` | `POST /unauthorize/:address` |
+| `post_create(account, title, description)` | `POST /create` (genera callId + firma) |
+| `post_register_proposal(call_id, title, description, files)` | `POST /register-proposal` |
+| `get_registration(address)` | `GET /registrations/:address` |
+| `get_proposal_data(call_id, proposal)` | `GET /proposal-data/:call_id/:proposal` |
+| `patch_registration(address, name, signature)` | `PATCH /registrations/:address` |
+| `get_admin_nonce()` | `GET /admin/nonce` |
 
-| Campo | Tipo |
-|-------|------|
-| `operation` | `string` |
-| `contract` | `address` |
-| `callId` | `bytes32` |
+### Polling
 
-**`RegisterRequest`** — registro y actualización de creador (`POST /register`, `PATCH /registrations/:address`):
+| Función | Descripción |
+|---------|-------------|
+| `wait_for_registration_status(address, expected, timeout=15)` | Espera hasta que `GET /registrations/:address` tenga el estado esperado |
+| `wait_for_call_status(call_id, expected, timeout=15)` | Espera hasta que `GET /calls/:call_id` tenga el estado esperado |
 
-| Campo | Tipo |
-|-------|------|
-| `operation` | `string` |
-| `contract` | `address` |
-| `nonce` | `uint256` |
-| `name` | `string` |
+## Lo que prueba cada archivo
 
-**`AdminActionRequest`** — autorización y desautorización (`POST /authorize/:address`, `POST /unauthorize/:address`):
+### `test_apiserver.py`
 
-| Campo | Tipo |
-|-------|------|
-| `operation` | `string` |
-| `contract` | `address` |
-| `nonce` | `uint256` |
-| `target` | `address` |
+- **Registro**: dirección inválida, firma inválida, name demasiado largo, name vacío, mimetype incorrecto, missing field
+- **Autorización**: cuenta desconocida, dirección inválida, firma inválida, re-autorización después de desautorizar
+- **Desautorización**: preserva nombre/nonce, estado pasa a `pending`
+- **Update de perfil**: firma inválida, name demasiado largo, name vacío, address no registrada
+- **Creación de llamado**: firma inválida, callId mismatch, mimetype incorrecto, llamado duplicado, creador no autorizado
+- **Propuestas**: registro, archivos duplicados, callId inválido, proposalData
+- **Merkle proofs**: verify-proof
+- **Closing time**: formato ISO 8601, llamado pendiente sin closing time
 
-#### Import modificado
+### `test_api_new_endpoints.py`
 
-```python
-# TP9
-from eth_account.messages import SignableMessage, encode_defunct
+| Test | Endpoint | Verifica |
+|------|----------|---------|
+| `test_contract_abi` | `GET /contract-abi` | ABI array no vacío |
+| `test_contract_abi_has_expected_functions` | `GET /contract-abi` | Contiene `register`, `authorize`, `unauthorize`, `create`, `isAuthorized`, `isRegistered` |
+| `test_admin_address` | `GET /admin/address` | Formato 0x + 40 hex |
+| `test_admin_address_matches_known` | `GET /admin/address` | Coincide con `get_admin_account()` |
+| `test_registrations_list_structure` | `GET /registrations` | Array con `{address, name, nonce, status}` |
+| `test_registrations_list_with_data` | `GET /registrations` | Creador registrado aparece en el listado |
 
-# TP10
-from eth_account.messages import encode_typed_data
-```
+### `test_etapa_2.py`
 
-### 2. Cuenta administradora: mnemónico separado
+| Test | Endpoint | Verifica |
+|------|----------|---------|
+| `test_calls_list_structure` | `GET /calls` | Array con schema `{callId, title, description, status, creator, cfp, closingTime}` |
+| `test_calls_list_includes_created_calls` | `GET /calls` | Llamados del fixture `created_calls` aparecen con datos correctos |
+| `test_calls_list_closing_time_format` | `GET /calls` | `closingTime` es ISO 8601 o null |
+| `test_calls_list_title_enrichment` | `GET /calls` | Title/description desde BD |
+| `test_creators_list_structure` | `GET /creators` | Array con schema `{address, name, nonce, status}` |
+| `test_creators_includes_authorized` | `GET /creators` | Cuentas autorizadas aparecen |
+| `test_creators_includes_name_and_nonce` | `GET /creators` | Enriquecimiento BD (name, nonce) |
+| `test_admin_creators_structure` | `GET /admin/creators` | `{authorized: [...], pending: [...]}` |
+| `test_admin_creators_authorized_matches_authorized_accounts` | `GET /admin/creators` | Cuentas autorizadas en array authorized |
+| `test_admin_creators_pending` | `GET /admin/creators` | Cuenta registrada sin autorizar aparece en pending |
+| `test_admin_creators_enrichment` | `GET /admin/creators` | Items tienen name y nonce |
 
-En TP9 la cuenta administradora se derivaba del mismo mnemónico que el owner (cuenta índice 1 o 2). En TP10 se utiliza un mnemónico independiente, leído de la variable de entorno `CFP_MNEMONIC_ADMIN`:
+### `test_onchain_state.py`
 
-```python
-def get_admin_account():
-    mnemonic = os.environ.get("CFP_MNEMONIC_ADMIN", "")
-    return w3.eth.account.from_mnemonic(mnemonic)
-```
-
-Esto separa las responsabilidades: el owner del contrato (índice 0 de `CFP_MNEMONIC`) despliega y administra on-chain, mientras que el admin firma operaciones administrativas desde la API.
-
-Las cuentas derivadas del mnemónico principal `CFP_MNEMONIC` son:
-
-| Cuenta | Índice BIP44 | Función de acceso |
-|--------|-------------|-------------------|
-| Owner del contrato | `0` | `get_factory_contract()` |
-| Fondeador (faucet) | `1` | `get_funder_account()` |
-
-### 3. Eliminación del estado `archived`
-
-El estado `archived` fue eliminado del flujo de registración. Esto afectó a tres tests:
-
-- **`test_api_unauthorize_archived`** renombrado a `test_api_unauthorize_with_calls`: después de desautorizar una cuenta con llamados, el estado es `"pending"` (no `"archived"`). El reintento de desautorización ahora retorna 200 (el contrato no revierte) en lugar de 404.
-
-- **`test_api_authorize_archived`** renombrado a `test_api_authorize_after_unauthorize`: una cuenta desautorizada puede ser re-autorizada exitosamente (200), ya que no hay bloqueo por estado `archived`.
-
-- **`test_archived_reregister`** renombrado a `test_reregister_after_unauthorize`: después de desautorizar, la cuenta vuelve a `"pending"`. Puede registrarse on-chain (`send_register_tx`) y el event listener la actualiza a `"registered"`. Luego puede ser re-autorizada. Ya no se prueba `POST /register` para re-registrar (el servidor retorna 403 si la cuenta ya existe en la BD).
-
-- **`test_api_unauthorize`**: se actualizó la aserción: la cuenta desautorizada preserva su nombre y nonce en la BD (estado `"pending"`), en lugar de eliminarse.
-
-
-### 4. Nuevo archivo de tests: `test_api_new_endpoints.py`
-
-Se creó `test_api_new_endpoints.py` para cubrir los 4 endpoints agregados en TP10 que no existían en TP9:
-
-| Endpoint | Método | Propósito |
-|----------|--------|-----------|
-| `GET /contract-abi` | Lectura | Devuelve el ABI completo del contrato `CFPFactory` |
-| `GET /admin/address` | Lectura | Devuelve la dirección de la cuenta administradora |
-| `GET /registrations` | Lectura | Lista todas las registraciones de la base de datos |
-| `GET /fonder/:address` | Escritura | Transfiere 100 ETH desde el owner a la dirección indicada |
-
-#### Tests incluidos
-
-| Test | Endpoint | Lo que verifica |
-|------|----------|-----------------|
-| `test_contract_abi` | `GET /contract-abi` | Status 200, respuesta es objeto con `factoryABI` como array no vacío |
-| `test_contract_abi_has_expected_functions` | `GET /contract-abi` | El ABI contiene las funciones esperadas (`register`, `authorize`, `unauthorize`, `create`, `isAuthorized`, `isRegistered`) |
-| `test_admin_address` | `GET /admin/address` | Status 200, dirección con formato Ethereum válido (0x + 40 hex) |
-| `test_admin_address_matches_known` | `GET /admin/address` | La dirección devuelta coincide con `get_admin_account()` |
-| `test_registrations_list_structure` | `GET /registrations` | Status 200, array con items que tienen `address`, `name`, `nonce`, `status` |
-| `test_registrations_list_with_data` | `GET /registrations` | Un creador registrado aparece en el listado con sus datos correctos |
-| `test_fonder_valid_address` | `GET /fonder/:address` | Status 200, recibo con `status == 1` (tx exitosa) |
-| `test_fonder_balance_increased` | `GET /fonder/:address` | El balance de la cuenta fondeada aumenta exactamente en 100 ETH |
-| `test_fonder_unknown_address` | `GET /fonder/:address` | Funciona también para direcciones sin fondos previos |
-| `test_fonder_invalid_address` | `GET /fonder/:address` | Dirección inválida retorna 400 con `INVALID_ADDRESS` |
-
+| Test | Verifica |
+|------|----------|
+| `test_api_reflects_direct_authorize` | Owner autoriza directamente en el contrato → `GET /registrations/:address` refleja estado `authorized` |
+| `test_api_reflects_direct_unauthorize` | Owner desautoriza directamente en el contrato → `GET /registrations/:address` refleja estado `pending` |
 
 ## Ejecución
 
 ```bash
 cd api/python_tests
-python3 -m pytest test_apiserver.py -v
-python3 -m pytest test_onchain_state.py -v
-python3 -m pytest test_api_new_endpoints.py -v
-# Todos juntos
-python3 -m pytest -v
+pip install -r requirements.txt
+pytest test_etapa_2.py -v        # Solo tests de Stage 2
+pytest test_apiserver.py -v      # Suite principal
+pytest test_api_new_endpoints.py -v
+pytest test_onchain_state.py -v
+pytest -v                        # Todos juntos
 ```
-Requiere el nodo Hardhat corriendo, el contrato desplegado y las siguientes variables de entorno:
+
+Requiere el nodo Hardhat corriendo, el contrato desplegado y las variables de entorno:
 
 | Variable | Requerida | Descripción |
 |----------|-----------|-------------|
-| `CFP_WEB3_URI` | No | URL del nodo RPC (por defecto `http://localhost:8545`) |
-| `CFP_MNEMONIC` | Sí | Mnemónico BIP39 del owner del contrato |
-| `CFP_MNEMONIC_ADMIN` | Sí | Mnemónico BIP39 de la cuenta administradora |
 | `CFP_FACTORY_ADDRESS` | Sí | Dirección del contrato `CFPFactory` desplegado |
+| `CFP_MNEMONIC` | Sí | Mnemónico del owner del contrato |
+| `CFP_MNEMONIC_ADMIN` | Sí | Mnemónico de la cuenta administradora |
+| `CFP_WEB3_URI` | No | URL del nodo RPC (por defecto `http://localhost:8545`) |
 
-*ejemplo*
+Ejemplo:
+
 ```bash
 export CFP_FACTORY_ADDRESS=0x2995f2f4d9A91f6AE71433Fb069Ae3196dDEa8ab
 export CFP_MNEMONIC_ADMIN="vague sister random solution wagon style mom alter truly code wisdom winter"
 export CFP_MNEMONIC="fury fall enforce tomorrow skull monitor light link evidence sudden game view"
-pytest -v test_apiserver.py 
+pytest test_etapa_2.py -v
 ```
+
+## Cambios respecto al TP9
+
+### EIP-191 → EIP-712
+Todas las firmas migraron de mensajes planos con prefijo a `encode_typed_data`. Ver `sign_typed_data()` y `make_*_message()`.
+
+### Cuenta administradora separada
+`get_admin_account()` ahora lee de `CFP_MNEMONIC_ADMIN` en vez de derivarse del mismo mnemónico que el owner.
+
+### Eliminación del estado `archived`
+Tres tests renombrados y actualizados porque `unauthorize()` ahora pasa a `pending` en vez de `archived`.
+
+### Nuevos tests en Stage 2
+- `test_etapa_2.py` — 11 tests para `GET /calls`, `GET /creators`, `GET /admin/creators`
+- Tests de fondeo (`GET /fonder/:address`) eliminados (el endpoint ya no existe)

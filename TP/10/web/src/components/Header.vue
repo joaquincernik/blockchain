@@ -15,50 +15,30 @@
                     <RouterLink to="/calls" class="text-gray-600 hover:text-red-600 transition-colors">
                         Llamados
                     </RouterLink>
-                    <RouterLink v-if="account && role !== 'admin'" to="/register" class="text-gray-600 hover:text-red-600 transition-colors">
+                    <RouterLink v-if="blockchain.account && role !== 'admin' && !registration.isRegistered" to="/register" class="text-gray-600 hover:text-red-600 transition-colors">
                         Registrarse
                     </RouterLink>
-                    <RouterLink v-if="account && role !== 'admin'" to="/dashboard" class="text-gray-600 hover:text-red-600 transition-colors">
+                    <RouterLink v-if="blockchain.account && role !== 'admin'" to="/dashboard" class="text-gray-600 hover:text-red-600 transition-colors">
                         Dashboard
                     </RouterLink>
                     <RouterLink v-if="role === 'admin'" to="/admin" class="text-gray-600 hover:text-red-600 transition-colors">
                         Admin
                     </RouterLink>
                 </nav>
-                <WalletStatus :ethers="ethers" :account="account" :role="role" @connect="enableEthereum" @disconnect="disconnect" />
+                <WalletStatus />
             </div>
         </div>
     </header>
 </template>
 <script setup>
-import { RouterView, RouterLink } from "vue-router"
-import WalletStatus from './WalletStatus.vue';
+import { RouterLink } from "vue-router"
+import WalletStatus from './WalletStatus.vue'
+import { storeToRefs } from "pinia"
+import { useBlockchainStore } from "../stores/blockchain"
+import { useRoleStore } from "../stores/role"
+import { useRegistrationStore } from "../stores/registration"
 
-defineProps({
-  account: {
-    type: String,
-    default: null
-  },
-  role: {
-    type: String,
-    default: null
-  },
-  ethers: {
-    type: Object,
-    default: null
-  },
-  signer: {
-    type: Object,
-    default: null
-  },
-  // Recibimos las funciones con sus nombres originales
-  enableEthereum: {
-    type: Function,
-    required: true
-  },
-  disconnect: {
-    type: Function,
-    required: true
-  }
-});
+const blockchain = useBlockchainStore()
+const { role } = storeToRefs(useRoleStore())
+const registration = useRegistrationStore()
 </script>

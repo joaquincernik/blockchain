@@ -292,6 +292,74 @@ export async function getPendingCreators(req, res) {
   }
 }
 
+export async function adminCreators(req, res) {
+  try {
+    const count = Number(await factoryContract.creatorsCount())
+    const authorizedAddrs = []
+    for (let i = 0; i < count; i++) {
+      authorizedAddrs.push((await factoryContract.creatorsList(i)).toLowerCase())
+    }
+
+    const pendingAddrs = (await factoryContract.getAllPending()).map(a => a.toLowerCase())
+
+    const db = getDb()
+    const dbRegistrations = await registrationsRepository.getAllRegistrationsDb(db)
+    const dbMap = {}
+    for (const r of dbRegistrations) {
+      dbMap[r.address.toLowerCase()] = { name: r.name, nonce: Number(r.nonce) }
+    }
+
+    const enrich = (addr) => ({
+      address: addr,
+      name: dbMap[addr]?.name || null,
+      nonce: dbMap[addr]?.nonce ?? null,
+    })
+
+    return res.status(200).json({
+      authorized: authorizedAddrs.map(enrich),
+      pending: pendingAddrs.map(enrich),
+    })
+  } catch (error) {
+    console.error(error)
+    return res.status(500).json({
+      id: "INTERNAL_ERROR",
+      message: "Error interno",
+    })
+  }
+}
+
+export async function creatorsGetAll(req, res) {
+  try {
+    const count = Number(await factoryContract.creatorsCount())
+    const addrs = []
+    for (let i = 0; i < count; i++) {
+      addrs.push((await factoryContract.creatorsList(i)).toLowerCase())
+    }
+
+    const db = getDb()
+    const dbRegistrations = await registrationsRepository.getAllRegistrationsDb(db)
+    const dbMap = {}
+    for (const r of dbRegistrations) {
+      dbMap[r.address.toLowerCase()] = { name: r.name, nonce: Number(r.nonce), status: r.status }
+    }
+
+    const result = addrs.map(addr => ({
+      address: addr,
+      name: dbMap[addr]?.name || null,
+      nonce: dbMap[addr]?.nonce ?? null,
+      status: dbMap[addr]?.status || "authorized",
+    }))
+
+    return res.status(200).json(result)
+  } catch (error) {
+    console.error(error)
+    return res.status(500).json({
+      id: "INTERNAL_ERROR",
+      message: "Error interno",
+    })
+  }
+}
+
 export async function authorize(req, res) {
   const signature = req.body.signature;
   const address = req.params.address.toLowerCase();

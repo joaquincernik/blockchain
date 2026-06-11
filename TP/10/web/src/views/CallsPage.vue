@@ -1,6 +1,6 @@
 <template>
   <div>
-    <h1 class="text-2xl font-bold text-gray-900 mb-6">Llamados</h1>
+    <h1 class="text-2xl font-title font-bold text-gray-900 mb-6">Llamados</h1>
 
     <div v-if="loading" class="text-gray-500">Cargando llamados…</div>
 
@@ -15,10 +15,10 @@
 
     <template v-else>
       <section v-if="Object.keys(openByCreator).length > 0" class="mb-10">
-        <h2 class="text-lg font-semibold text-gray-900 mb-4">Llamados Abiertos</h2>
+        <h2 class="text-lg font-title font-semibold text-gray-900 mb-4">Llamados Abiertos</h2>
 
         <div v-for="(calls, creator) in openByCreator" :key="creator" class="mb-6">
-          <h3 class="text-sm font-mono text-gray-500 mb-2">
+          <h3 class="text-sm font-title font-mono text-gray-500 mb-2">
             Creador: <span class="text-gray-700">{{ shortAddress(creator) }}</span>
           </h3>
 
@@ -41,10 +41,10 @@
       </section>
 
       <section v-if="Object.keys(closedByCreator).length > 0">
-        <h2 class="text-lg font-semibold text-gray-900 mb-4">Llamados Cerrados</h2>
+        <h2 class="text-lg font-title font-semibold text-gray-900 mb-4">Llamados Cerrados</h2>
 
         <div v-for="(calls, creator) in closedByCreator" :key="creator" class="mb-6">
-          <h3 class="text-sm font-mono text-gray-500 mb-2">
+          <h3 class="text-sm font-title font-mono text-gray-500 mb-2">
             Creador: <span class="text-gray-700">{{ shortAddress(creator) }}</span>
           </h3>
 
@@ -71,8 +71,9 @@
 <script setup>
 import { ref, computed, onMounted } from "vue"
 import axios from "axios"
+import { useContractStore } from "../stores/contract"
 
-const props = defineProps(["apiUrl"])
+const { apiUrl } = useContractStore()
 
 const loading = ref(true)
 const error = ref(null)
@@ -120,10 +121,10 @@ function formatDate(isoString) {
 
 onMounted(async () => {
   try {
-    const res = await axios.get(`${props.apiUrl}/calls`)
+    const res = await axios.get(`${apiUrl}/calls`)
     const now = new Date()
     calls.value = (res.data || [])
-      .filter(c => c.creator && c.creator !== "0x0000000000000000000000000000000000000000")
+      .filter(c => c.creator)
       .map(c => ({
         ...c,
         closingTimeFormatted: formatDate(c.closingTime),

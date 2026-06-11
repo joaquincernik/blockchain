@@ -7,8 +7,8 @@
       </a>
     </div>
 
-    <div v-else-if="!account">
-      <button @click="$emit('connect')"
+    <div v-else-if="!blockchain.account">
+      <button @click="blockchain.connect()"
         class="px-4 py-2 bg-red-600 text-white text-sm rounded-lg hover:bg-red-700 transition-colors">
         Conectar Wallet
       </button>
@@ -36,9 +36,9 @@
         >
           Cuenta externa
         </span>
-        <button @click="$emit('disconnect')" class="text-xs text-gray-400 hover:text-gray-600 transition-colors"
+        <button @click="blockchain.disconnect()" class="text-xs text-gray-400 hover:text-gray-600 transition-colors"
           title="Desconectar">
-          ✕
+          &#x2715;
         </button>
       </div>
     </template>
@@ -47,18 +47,16 @@
 
 <script setup>
 import { computed } from "vue"
+import { storeToRefs } from "pinia"
+import { useBlockchainStore } from "../stores/blockchain"
+import { useRoleStore } from "../stores/role"
 
-const props = defineProps({
-  ethers: Object,
-  account: String,
-  role: String,
-})
-
-defineEmits(["connect", "disconnect"])
+const blockchain = useBlockchainStore()
+const { role } = storeToRefs(useRoleStore())
 
 const hasMetaMask = computed(() => typeof window !== "undefined")
 const truncatedAddress = computed(() => {
-  if (!props.account) return ""
-  return `${props.account.slice(0, 6)}...${props.account.slice(-4)}`
+  if (!blockchain.account) return ""
+  return `${blockchain.account.slice(0, 6)}...${blockchain.account.slice(-4)}`
 })
 </script>

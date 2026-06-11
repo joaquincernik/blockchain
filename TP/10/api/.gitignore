@@ -3,3 +3,4 @@
 __pycache__/
 .pytest_cache/
 database/cfp.db
+README_E2.md

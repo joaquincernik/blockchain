@@ -1,20 +1,109 @@
 # Trabajo Práctico 10 - API
 
-## Cambios respecto al TP9
+## Stack
 
-### 1. Esquema de firma: EIP-191 → EIP-712
+- **Runtime:** Node.js + Express
+- **Blockchain:** ethers.js v6
+- **Base de datos:** SQLite (mediante `better-sqlite3` asíncrono)
+- **Lenguaje:** ES Modules (`import`/`export`)
 
-Todas las firmas migraron de EIP-191 (mensaje plano con prefijo `\x19Ethereum Signed Message`) a EIP-712 (datos tipeados estructurados). Los endpoints afectados son:
+## Arquitectura
 
-| Endpoint | Tipo EIP-712 | Campos |
-|----------|-------------|--------|
-| `POST /create` | `CreateRequest` | `operation`, `contract`, `callId` |
-| `POST /register` | `RegisterRequest` | `operation`, `contract`, `nonce`, `name` |
-| `PATCH /registrations/:address` | `RegisterRequest` | `operation`, `contract`, `nonce`, `name` |
-| `POST /authorize/:address` | `AdminActionRequest` | `operation`, `contract`, `nonce`, `target` |
-| `POST /unauthorize/:address` | `AdminActionRequest` | `operation`, `contract`, `nonce`, `target` |
+La API se sienta entre el frontend web y la blockchain:
 
-#### Dominio compartido
+```mermaid
+flowchart LR
+    Web -- HTTP --> API
+    API -- ethers.js --> Hardhat[Hardhat Node]
+    API --> SQLite[(SQLite)]
+    API -- Wallet propia --> Contract[CFPFactory]
+```
+
+- **Escrituras on-chain**: la API envía transacciones al contrato usando la wallet del owner (derivada de `CFP_MNEMONIC`). El frontend también escribe directamente vía MetaMask (`register()`, `create()`).
+- **Persistencia**: SQLite almacena nombres, nonces, estados y datos de llamados/propuestas.
+- **Polling de eventos**: la API escucha eventos del contrato (`CreatorRegistered`, `CreatorAuthorized`, `CreatorUnauthorized`, `CFPCreated`) y sincroniza la BD automáticamente cada 1s.
+
+## Endpoints
+
+### CFP (Call For Proposals)
+
+| Método | Ruta | Controlador | Requiere firma | Interacción contrato |
+|--------|------|-------------|----------------|---------------------|
+| `POST` | `/create` | `cfpController.create` | EIP-712 | — (solo BD) |
+| `GET` | `/calls` | `cfpController.callsGetAll` | No | Lectura: `creatorsCount`, `creatorsList`, `createdBy`, `calls`, `closingTime` |
+| `GET` | `/calls/:call_id` | `cfpController.callId` | No | Lectura: `calls()` si status=created |
+| `GET` | `/closing-time/:call_id` | `cfpController.closingTime` | No | Lectura: `closingTime()` del contrato CFP |
+| `POST` | `/register-proposal` | `proposalController.registerProposal` | No | Escritura: `registerProposal()` |
+| `GET` | `/proposal-data/:call_id/:proposal` | `cfpController.proposalData` | No | Lectura: `calls()`, `proposalData()` |
+| `POST` | `/verify-proof` | `cfpController.verifyMerkel` | No | — (solo off-chain) |
+
+### Registration (creadores)
+
+| Método | Ruta | Controlador | Requiere firma | Interacción contrato |
+|--------|------|-------------|----------------|---------------------|
+| `POST` | `/register` | `registrationController.register` | EIP-712 | — (solo BD) |
+| `GET` | `/authorized/:address` | `registrationController.authorizedAddress` | No | Lectura: `isAuthorized()` |
+| `GET` | `/registrations` | `registrationController.registrationsGetAll` | No | — (solo BD) |
+| `GET` | `/registrations/:address` | `registrationController.registrationsGet` | No | Lectura: `isRegistered()`, `isAuthorized()` |
+| `PATCH` | `/registrations/:address` | `registrationController.registrationsPatch` | EIP-712 | — (solo BD) |
+
+### Admin
+
+| Método | Ruta | Controlador | Requiere firma | Interacción contrato |
+|--------|------|-------------|----------------|---------------------|
+| `GET` | `/admin/address` | `registrationController.getAdminAddress` | No | — (solo env) |
+| `GET` | `/admin/nonce` | `registrationController.getAdminNonce` | No | — (solo BD) |
+| `GET` | `/admin/pending-creators` | `registrationController.getPendingCreators` | No | Lectura: `getAllPending()` |
+| `GET` | `/admin/creators` | `registrationController.adminCreators` | No | Lectura: `creatorsList`, `getAllPending` + BD |
+| `POST` | `/authorize/:address` | `registrationController.authorize` | EIP-712 | Escritura: `authorize()` |
+| `POST` | `/unauthorize/:address` | `registrationController.unauthorize` | EIP-712 | Escritura: `unauthorize()` |
+
+### Públicos (enriquecidos blockchain → BD)
+
+| Método | Ruta | Controlador | Interacción contrato |
+|--------|------|-------------|---------------------|
+| `GET` | `/calls` | `cfpController.callsGetAll` | Lee on-chain: itera `creatorsList` → `createdBy` → `calls()` → `closingTime()`, luego enriquece con BD |
+| `GET` | `/creators` | `registrationController.creatorsGetAll` | Lee on-chain: `creatorsList`, luego enriquece con BD |
+| `GET` | `/admin/creators` | `registrationController.adminCreators` | Lee on-chain: `creatorsList` + `getAllPending`, luego enriquece con BD |
+
+### Información del contrato
+
+| Método | Ruta | Controlador | Interacción contrato |
+|--------|------|-------------|---------------------|
+| `GET` | `/contract-address` | `cfpController.contractAddress` | — (solo env) |
+| `GET` | `/contract-abi` | inline | — (solo archivo) |
+| `GET` | `/contract-owner` | `cfpController.contractOwner` | Lectura: `owner()` |
+
+## Base de datos
+
+### Tabla `registrations`
+
+| Campo | Tipo | Descripción |
+|-------|------|-------------|
+| `address` | `TEXT PRIMARY KEY` | Dirección Ethereum |
+| `name` | `TEXT` | Nombre del creador (puede ser `NULL`) |
+| `nonce` | `INTEGER` | Contador anti-replay, comienza en 1 |
+| `status` | `TEXT` | `pending`, `registered` o `authorized` |
+
+### Tabla `calls`
+
+| Campo | Tipo | Descripción |
+|-------|------|-------------|
+| `callId` | `TEXT PRIMARY KEY` | Identificador del llamado (bytes32 hex) |
+| `title` | `TEXT` | Título (puede ser `NULL` si el evento aún no se sincronizó) |
+| `description` | `TEXT` | Descripción (puede ser `NULL`) |
+| `status` | `TEXT` | `pending` o `created` |
+
+### Repositorios
+
+| Archivo | Métodos clave |
+|---------|--------------|
+| `callsRepository.js` | `syncCallsDb()`, `getAllCallsDb()` — si callId existe sin title, hace UPDATE; si existe con title, lanza `ALREADY_CREATED`; si no existe, INSERT |
+| `registrationsRepository.js` | `getAllRegistrationsDb()`, `syncNameRegistrationsDb()` (UPDATE name sin incrementar nonce), `incrementNonceRegistrationsDb()`, etc. |
+
+## Esquema de firma EIP-712
+
+### Dominio compartido
 
 ```json
 {
@@ -25,18 +114,16 @@ Todas las firmas migraron de EIP-191 (mensaje plano con prefijo `\x19Ethereum Si
 }
 ```
 
-#### Tipos
+### Tipos
 
-**`CreateRequest`** — registro de llamado:
-
+**`CreateRequest`** — `POST /create`:
 | Campo | Tipo |
 |-------|------|
 | `operation` | `string` |
 | `contract` | `address` |
 | `callId` | `bytes32` |
 
-**`RegisterRequest`** — registro y actualización de creador:
-
+**`RegisterRequest`** — `POST /register` y `PATCH /registrations/:address`:
 | Campo | Tipo |
 |-------|------|
 | `operation` | `string` |
@@ -44,8 +131,7 @@ Todas las firmas migraron de EIP-191 (mensaje plano con prefijo `\x19Ethereum Si
 | `nonce` | `uint256` |
 | `name` | `string` |
 
-**`AdminActionRequest`** — autorización y desautorización:
-
+**`AdminActionRequest`** — `POST /authorize/:address` y `POST /unauthorize/:address`:
 | Campo | Tipo |
 |-------|------|
 | `operation` | `string` |
@@ -53,93 +139,26 @@ Todas las firmas migraron de EIP-191 (mensaje plano con prefijo `\x19Ethereum Si
 | `nonce` | `uint256` |
 | `target` | `address` |
 
-La verificación se realiza con `ethers.verifyTypedData(domain, types, message, signature)`, que devuelve la dirección firmante.
-
-### 2. Nuevos endpoints
-
-| Endpoint | Método | Propósito |
-|----------|--------|-----------|
-| `GET /contract-abi` | Lectura | Devuelve el ABI completo del contrato `CFPFactory` |
-| `GET /registrations` | Lectura | Lista todas las registraciones (para el panel de administración) |
-| `GET /admin/address` | Lectura | Devuelve la dirección de la cuenta administradora |
-| `GET /fonder/:address` | Escritura | Transfiere 100 ETH desde el owner a la dirección indicada (faucet) |
-
-Considere relevante incluir estos endpoints especificamente para que sea mas simple el funcionamiento de la interfaz web. Ya que cuando quiera interactuar con el contrato, en lugar de pasarle como variable de entorno, consumimos de la api.
-
-#### `/fonder/:address` (faucet)
-
-`GET /fonder/:address` transfiere 100 ETH desde la cuenta del owner (índice 0 del mnemónico) a la dirección indicada. No requiere firma. La interfaz web lo usa automáticamente para fondear cuentas nuevas que se conectan con balance 0.
-
-| Campo | Detalle |
-|-------|---------|
-| Método | `GET` |
-| Parámetro | `:address` — dirección a fondear |
-| Retorno 200 | `{ recibo }` — recibo de la transacción on-chain |
-| Retorno 500 | `{ id: "INTERNAL ERROR" }` |
-| Monto | 100 ETH |
-
-### 3. Bloqueo de registro del admin
-
-La cuenta administradora no puede registrarse como creadora. `POST /register` devuelve `UNAUTHORIZED` si la dirección coincide con `CFP_ADMIN_ADDRESS`.
-
-### 4. Eliminación del estado `archived`
-
-El estado `archived` fue eliminado. Al desautorizar un creador (`POST /unauthorize/:address`):
-
-- El registro en la base de datos se mantiene
-- Su estado pasa a `pending`
-- La cuenta queda como no registrada en el contrato (`AccountStatus.None`)
-
-Estados posibles en la base de datos: `pending`, `registered`, `authorized`.
-
-Esto fue debido a las dificultades que generaba el estado de archived planteadas en la clase pasada.
-
-## Endpoints completos
-
-| Método | Ruta | Controlador | Requiere firma |
-|--------|------|-------------|----------------|
-| POST | `/create` | `cfpController.create` | EIP-712 |
-| GET | `/calls/:call_id` | `cfpController.callId` | No |
-| POST | `/verify-proof` | `cfpController.verifyMerkel` | No |
-| GET | `/closing-time/:call_id` | `cfpController.closingTime` | No |
-| GET | `/contract-address` | `cfpController.contractAddress` | No |
-| GET | `/contract-abi` | inline | No |
-| GET | `/contract-owner` | `cfpController.contractOwner` | No |
-| GET | `/fonder/:address` | inline | No |
-| POST | `/register` | `registrationController.register` | EIP-712 |
-| GET | `/authorized/:address` | `registrationController.authorizedAddress` | No |
-| GET | `/registrations/:address` | `registrationController.registrationsGet` | No |
-| GET | `/registrations` | `registrationController.registrationsGetAll` | No |
-| PATCH | `/registrations/:address` | `registrationController.registrationsPatch` | EIP-712 |
-| GET | `/admin/nonce` | `registrationController.getAdminNonce` | No |
-| GET | `/admin/address` | `registrationController.getAdminAddress` | No |
-| POST | `/authorize/:address` | `registrationController.authorize` | EIP-712 |
-| POST | `/unauthorize/:address` | `registrationController.unauthorize` | EIP-712 |
-| POST | `/register-proposal` | `proposalController.registerProposal` | No |
-| GET | `/proposal-data/:call_id/:proposal` | `cfpController.proposalData` | No |
-
-## Base de datos
-
-Esquema de la tabla `registrations`:
-
-| Campo | Tipo | Descripción |
-|-------|------|-------------|
-| `address` | `TEXT PRIMARY KEY` | Dirección Ethereum |
-| `name` | `TEXT` | Nombre del creador |
-| `nonce` | `INTEGER` | Contador anti-replay, comienza en 1 |
-| `status` | `TEXT` | `pending`, `registered` o `authorized` |
-
-La tabla `calls` almacena los llamados creados vía `POST /create`.
-
 ## Variables de entorno
 
 | Variable | Requerida | Descripción |
 |----------|-----------|-------------|
-| `CFP_MNEMONIC` | Sí | Mnemónico BIP39 del que se deriva la cuenta owner (índice 0) |
+| `CFP_MNEMONIC` | Sí | Mnemónico del owner (índice 0). Se usa para transacciones on-chain y como funder |
+| `CFP_MNEMONIC_ADMIN` | Sí | Mnemónico del admin (índice 0). Cuenta que firma acciones administrativas |
 | `CFP_FACTORY_ADDRESS` | Sí | Dirección del contrato `CFPFactory` desplegado |
-| `CFP_ADMIN_ADDRESS` | Sí | Dirección de la cuenta administradora |
-| `CFP_DB_PATH` | No | Ruta del archivo SQLite (por defecto `cfp.db`) |
-| `CFP_WEB3_URI` | No | URL del nodo RPC (por defecto `http://localhost:8545`) |
+| `CFP_ADMIN_ADDRESS` | Sí | Dirección de la cuenta administradora (derivada de `CFP_MNEMONIC_ADMIN`) |
+| `CFP_DB_PATH` | No | Ruta del archivo SQLite (por defecto `./database/cfp.db`) |
+| `CFP_WEB3_URI` | No | URL del nodo RPC (por defecto `http://127.0.0.1:8545`) |
+
+## Estados de registración
+
+| Estado | Significado |
+|--------|-------------|
+| `pending` | Desautorizado (estaba `authorized` y se revirtió) |
+| `registered` | Registrado on-chain, pendiente de autorización |
+| `authorized` | Autorizado por el admin para crear llamados |
+
+El estado `archived` fue eliminado. Al desautorizar, el estado pasa a `pending` y la cuenta queda como `None` en el contrato.
 
 ## Ejecución
 
@@ -147,4 +166,41 @@ La tabla `calls` almacena los llamados creados vía `POST /create`.
 node api.js
 ```
 
-Requiere el nodo Hardhat corriendo y el contrato desplegado.
+Requiere el nodo Hardhat corriendo y el contrato desplegado. La API sincroniza eventos del contrato cada 1s (polling).
+
+## Tests
+
+Los tests están en `python_tests/` y usan `pytest` + `requests` + `jsonschema`.
+
+| Archivo | Descripción |
+|---------|-------------|
+| `test_apiserver.py` | Suite principal (~2400 líneas). Prueba todos los endpoints de registro, autorización, llamados, propuestas y pruebas de Merkle. Define fixtures `authorized_accounts`, `created_calls` y helpers compartidos |
+| `test_api_new_endpoints.py` | Tests para endpoints nuevos del TP10: `GET /contract-abi`, `GET /admin/address`, `GET /registrations` |
+| `test_etapa_2.py` | Tests para endpoints públicos: `GET /calls`, `GET /creators`, `GET /admin/creators` (11 tests) |
+| `test_onchain_state.py` | Tests de estado on-chain con transacciones directas del owner |
+
+Ejecución:
+```bash
+cd python_tests
+pip install -r requirements.txt
+pytest test_etapa_2.py -v
+```
+
+**Nota:** los tests requieren el servidor corriendo y el nodo Hardhat con el contrato desplegado. Las fixtures `authorized_accounts` y `created_calls` tienen scope `session` (se ejecutan una vez y se reusan).
+
+## Cambios respecto al TP9
+
+### EIP-191 → EIP-712
+Todas las firmas migraron a EIP-712 con datos tipeados. Ver sección de esquema de firma arriba.
+
+### Bloqueo de registro del admin
+`POST /register` devuelve `UNAUTHORIZED` si la dirección es el admin.
+
+### Sincronización de eventos (polling)
+La API escucha eventos del contrato cada 1s y sincroniza la BD automáticamente. No requiere intervención manual.
+
+### Nuevos endpoints en Stage 2
+- `GET /calls` — lista pública de llamados (blockchain + BD)
+- `GET /creators` — lista pública de creadores autorizados (blockchain + BD)
+- `GET /admin/creators` — panel de admin (autorizados + pendientes, blockchain + BD)
+- `GET /admin/pending-creators` — lista de pendientes (blockchain)

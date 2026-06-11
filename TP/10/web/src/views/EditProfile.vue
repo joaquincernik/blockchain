@@ -6,15 +6,15 @@
       </RouterLink>
     </div>
 
-    <h1 class="text-2xl font-bold text-gray-900 mb-6">Editar Perfil</h1>
+    <h1 class="text-2xl font-title font-bold text-gray-900 mb-6">Editar Perfil</h1>
 
     <div v-if="!account" class="px-4 py-3 bg-yellow-50 border border-yellow-200 text-yellow-800 text-sm rounded-lg">
       Conectá tu wallet para editar tu perfil.
     </div>
 
-    <div v-else-if="loading" class="text-gray-500">Cargando información…</div>
+    <div v-else-if="registration.loading" class="text-gray-500">Cargando información…</div>
 
-    <div v-else-if="!isRegistered" class="px-4 py-3 bg-yellow-50 border border-yellow-200 text-yellow-800 text-sm rounded-lg">
+    <div v-else-if="!registration.isRegistered" class="px-4 py-3 bg-yellow-50 border border-yellow-200 text-yellow-800 text-sm rounded-lg">
       Necesitás registrarte como creador primero.
       <RouterLink to="/register" class="text-red-600 hover:text-red-700 underline ml-1">Registrarse</RouterLink>
     </div>
@@ -22,7 +22,7 @@
     <div v-else class="bg-white border border-gray-200 rounded-lg p-6 max-w-lg space-y-4">
       <div class="space-y-2">
         <label class="block text-sm font-medium text-gray-700">Nombre actual</label>
-        <p class="text-sm text-gray-500">{{ currentName || '—' }}</p>
+        <p class="text-sm text-gray-500">{{ registration.name || '—' }}</p>
       </div>
 
       <div>
@@ -54,41 +54,27 @@
 </template>
 
 <script setup>
-import { ref, watch } from "vue"
+import { ref } from "vue"
+import { storeToRefs } from "pinia"
 import axios from "axios"
 import { signRegisterRequest } from "../utils/signatures.js"
+import { useBlockchainStore } from "../stores/blockchain"
+import { useContractStore } from "../stores/contract"
+import { useRegistrationStore } from "../stores/registration"
 
-const props = defineProps(["account", "signer", "role", "apiUrl", "factoryAddress"])
+const blockchain = useBlockchainStore()
+const contract = useContractStore()
+const { account } = storeToRefs(blockchain)
+const registration = useRegistrationStore()
 
-const loading = ref(true)
-const currentName = ref("")
 const newName = ref("")
 const updating = ref(false)
 const updateError = ref(null)
 const updateSuccess = ref(false)
-const isRegistered = ref(false)
-const nonce = ref(null)
-
-async function loadProfile() {
-  if (!props.account) return
-  loading.value = true
-  try {
-    const res = await axios.get(`${props.apiUrl}/registrations/${props.account}`)
-    currentName.value = res.data.name || ""
-    nonce.value = res.data.nonce ?? null
-    isRegistered.value = res.data.status === "registered" || res.data.status === "authorized"
-  } catch {
-    isRegistered.value = false
-  } finally {
-    loading.value = false
-  }
-}
-
-watch(() => props.account, loadProfile, { immediate: true })
 
 async function handleUpdate() {
-  if (!props.account || !props.signer || !props.factoryAddress) return
-  if (nonce.value === null || nonce.value === undefined) return
+  if (!blockchain.account || !blockchain.signer || !contract.factoryAddress) return
+  if (registration.nonce === null || registration.nonce === undefined) return
 
   updating.value = true
   updateError.value = null
@@ -96,19 +82,19 @@ async function handleUpdate() {
 
   try {
     const signature = await signRegisterRequest(
-      props.signer,
-      props.factoryAddress,
-      nonce.value,
+      blockchain.signer,
+      contract.factoryAddress,
+      registration.nonce,
       newName.value.trim()
     )
 
-    await axios.patch(`${props.apiUrl}/registrations/${props.account}`, {
+    await axios.patch(`${contract.apiUrl}/registrations/${blockchain.account}`, {
       name: newName.value.trim(),
       signature,
     })
 
     updateSuccess.value = true
-    currentName.value = newName.value.trim()
+    await registration.fetch()
     newName.value = ""
   } catch (err) {
     if (err.code === "ACTION_REJECTED" || err.code === 4001) {

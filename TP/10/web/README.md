@@ -37,14 +37,22 @@ Las URLs de la API y del nodo RPC se configuran desde `index.html` mediante los 
 
 La interfaz web es cliente de dos sistemas:
 
-1. **API REST** (`http://localhost:5000`): operaciones off-chain (consulta, persistencia, verificación de firmas).
-2. **Blockchain** (`http://localhost:8545`): operaciones on-chain ejecutadas vía MetaMask o mediante `JsonRpcProvider` para lecturas.
+1. **API REST** (`http://localhost:5000`): operaciones off-chain (consulta, persistencia, verificación de firmas). La API también realiza **lecturas on-chain** en nombre del frontend (ver `GET /calls`, `GET /creators`, `GET /admin/creators`), por lo que el frontend no necesita usar `JsonRpcProvider` directamente para consultar el contrato.
+2. **Blockchain** (`http://localhost:8545`): el frontend solo interactúa directamente con el contrato vía MetaMask para **escrituras** (`register()`, `create()`).
 
-El estado compartido (cuenta conectada, rol, dirección y ABI del contrato) se centraliza en `App.vue` y se propaga a todas las vistas mediante props del `RouterView`. No se utiliza un store global.
+El estado compartido se gestiona mediante **Pinia stores**:
 
-### Fondeo automático de cuentas nuevas (`GET /fonder/:address`)
+| Store | Estado |
+|-------|--------|
+| `stores/blockchain.js` | `account`, `signer`, `chainId` |
+| `stores/contract.js` | `factoryABI`, `factoryAddress`, `hardhatUrl`, `apiUrl` |
+| `stores/role.js` | `role` (`admin` / `creator` / `user`) |
+| `stores/registration.js` | `isRegistered`, `status` |
 
-Cuando una cuenta se conecta por primera vez (o cambia de cuenta), `App.vue` verifica su balance en `accountsChanged()`. Si el balance es `0`, llama automáticamente a `GET /fonder/:address` para transferir 100 ETH desde el owner del contrato. Esto permite que cuentas generadas con la frase mnemónica random tengan fondos para operar sin intervención manual.
+**Importante:** al desestructurar una store siempre debe usarse `storeToRefs()` para mantener la reactividad:
+```js
+const { account } = storeToRefs(useBlockchainStore())
+```
 
 ### Detección de roles
 
@@ -68,46 +76,77 @@ Página estática de bienvenida con enlaces de navegación. No requiere wallet.
 
 ### 2. Creadores (`/creators`)
 
-Listado público de creadores registrados en el contrato.
+Listado público de creadores autorizados en el contrato, enriquecido con nombre y nonce desde la BD.
 
-- **Blockchain (lectura):** `JsonRpcProvider` → `creatorsCount()` + `creatorsList(i)`
-- Sin intervención de API ni de MetaMask.
+- **API (lectura):** `GET /creators` — devuelve `[{address, name, nonce, status}]`. La API lee on-chain (`creatorsCount` + `creatorsList`) y enriquece con la BD.
+- Sin intervención de MetaMask.
 
-Se considera como *creadores* a aquellos que han sido autorizados y luego `han creado llamados`.
-Por lo tanto para esta entrega la lista estara vacia a no ser que el contrato ya tenga creaciones de llamados anteriormente.
+Se listan todos los creadores que han sido autorizados en el contrato, hayan o no creado llamados.
 
 
-### 3. Registro de creador (`/register`)
+### 3. Llamados públicos (`/calls`)
+
+Listado público de todos los llamados creados, agrupados por creador y separados en abiertos/cerrados según `closingTime`.
+
+- **API (lectura):** `GET /calls` — devuelve `[{callId, title, description, status, creator, cfp, closingTime}]`. La API lee on-chain (recorre `creatorsList` → `createdBy` → `calls()` → `closingTime()`) y enriquece con título/descripción de la BD.
+- **Abiertos**: `closingTime` en el futuro (o `null`). **Cerrados**: `closingTime` en el pasado.
+- Sin intervención de MetaMask.
+
+### 4. Registro de creador (`/register`)
 
 Flujo para que un nuevo creador se registre en el sistema.
 
 | Paso | Interactúa con | Detalle |
 |------|---------------|---------|
-| 1. Firma EIP-712 | MetaMask | `signRegisterRequest` firma un `RegisterRequest` con nonce `0` |
-| 2. Registro en API | `POST /register` | Envía `address`, `signature` y `name`. La API verifica la firma y almacena |
-| 3. Transacción on-chain | MetaMask + contrato | `contract.register()` ejecutada desde la wallet del usuario |
-| 4. Polling de estado | `GET /registrations/:address` | Cada 2s hasta que el estado sea `registered` o `authorized` (máx. 30 intentos) |
+| 1. Transacción on-chain | MetaMask + contrato | `contract.register()` ejecutada desde la wallet del usuario |
+| 2. Firma EIP-712 | MetaMask | `signRegisterRequest` firma un `RegisterRequest` con nonce `0` |
+| 3. Registro en API | `POST /register` | Envía `address`, `signature` y `name`. La API verifica la firma y almacena |
 
-La cuenta administradora no puede registrarse (validado tanto en UI como en API).
+La cuenta administradora no puede registrarse (validado tanto en UI, API y contrato).
 
-### 4. Dashboard de creador (`/dashboard`)
+### 5. Dashboard de creador (`/dashboard`)
 
-Panel donde el creador consulta su estado y actualiza su nombre.
+Panel donde el creador consulta su estado, sus llamados, y accede a creación/edición de perfil.
 
 - **API (lectura):** `GET /registrations/:address` → estado actual, nonce, nombre
+- **Tabla "Mis Llamados"**: muestra descripción y closingTime de los llamados del creador (cargados con `GET /calls` y filtrados por creator).
+- **Tarjeta "Crear llamado"**: redirige a `/dashboard/create-call`
+- **Tarjeta "Editar perfil"**: redirige a `/dashboard/edit-profile`
+
+### 6. Editar perfil (`/dashboard/edit-profile`)
+
+Página separada para actualizar el nombre del creador.
+
 - **API (escritura con firma):** `PATCH /registrations/:address` → actualización de nombre. Requiere firma EIP-712 con el nonce actual (`signRegisterRequest`).
+- Muestra el nombre actual y un formulario para cambiarlo.
 
-### 5. Panel de administración (`/admin`)
+### 7. Crear llamado (`/dashboard/create-call`)
 
-Panel exclusivo para la cuenta administradora.
+Página separada para crear un nuevo llamado.
+
+| Paso | Interactúa con | Detalle |
+|------|---------------|---------|
+| 1. Llenar formulario | UI | Título, descripción, fecha de cierre |
+| 2. Transacción on-chain | MetaMask + contrato | `factory.create(callId, timestamp)` ejecutada desde la wallet del creador |
+| 3. Registrar en API | `POST /create` | Envía `callId`, `title`, `description`, `signature`. La API verifica la firma y almacena en BD |
+
+El `callId` se computa como `keccak256(rlp([title, description]))`. La firma es EIP-712 tipo `CreateRequest` con `signCreateRequest()`.
+
+### 8. Panel de administración (`/admin`)
+
+Panel exclusivo para la cuenta administradora. Muestra dos tablas con datos enriquecidos desde la BD:
+
+**Creadores Pendientes** — Dirección, Nombre, Nonce, Acción (Autorizar / Desautorizar)
+**Creadores Autorizados** — Dirección, Nombre, Nonce, Acción (Desautorizar)
+
+- **API (lectura):** `GET /admin/creators` — devuelve `{authorized: [...], pending: [...]}` con `{address, name, nonce}` por item. La API lee on-chain (`creatorsList` + `getAllPending`) y enriquece con la BD.
 
 | Acción | API | Blockchain | Firma |
 |--------|-----|-----------|-------|
-| Listar solicitudes | `GET /registrations` | — | No |
 | Autorizar creador | `POST /authorize/:address` | `contract.authorize(address)` vía API | EIP-712 (`AdminActionRequest`, `operation: "authorize"`) |
 | Desautorizar creador | `POST /unauthorize/:address` | `contract.unauthorize(address)` vía API | EIP-712 (`AdminActionRequest`, `operation: "unauthorize"`) |
 
-Todas las acciones administrativas requieren confirmación explícita mediante un modal antes de enviarse.
+El nonce para firmar se obtiene de `GET /admin/nonce` (no se genera como `Date.now()`).
 
 ## Mapeo de endpoints consumidos
 
@@ -115,28 +154,29 @@ Todas las acciones administrativas requieren confirmación explícita mediante u
 
 | Endpoint | Método | Uso en web |
 |----------|--------|------------|
-| `GET /fonder/:address` | Escritura | `App.vue`: fondea automáticamente cuentas sin ETH |
 | `GET /contract-owner` | Lectura | `App.vue`: detección de rol owner |
 | `GET /contract-address` | Lectura | `App.vue`: dirección del contrato |
 | `GET /contract-abi` | Lectura | `App.vue`: ABI del contrato |
-| `GET /admin/address` | Lectura | `App.vue`: detección de rol admin |
-| `GET /admin/nonce` | Lectura | `AdminPanel.vue`: nonce para firmar |
-| `GET /registrations` | Lectura | `AdminPanel.vue`: listado de solicitudes |
-| `GET /registrations/:address` | Lectura | `RegisterPage.vue`, `CreatorDashboard.vue`: estado individual |
+| `GET /admin/address` | Lectura | `AdminPanel.vue`: detección de rol admin |
+| `GET /admin/nonce` | Lectura | `AdminPanel.vue`: nonce para firmar acciones |
+| `GET /admin/creators` | Lectura | `AdminPanel.vue`: listado enriquecido (autorizados + pendientes) |
+| `GET /calls` | Lectura | `CallsPage.vue`: listado público de llamados |
+| `GET /creators` | Lectura | `CreatorsPage.vue`: listado público de creadores |
+| `GET /registrations/:address` | Lectura | `RegisterPage.vue`, `CreatorDashboard.vue`, `EditProfile.vue`: estado individual |
 | `POST /register` | Escritura | `RegisterPage.vue`: registro de creador |
-| `PATCH /registrations/:address` | Escritura | `CreatorDashboard.vue`: actualización de perfil |
-| `POST /authorize/:address` | Escritura | `AdminPanel.vue`: autorización |
-| `POST /unauthorize/:address` | Escritura | `AdminPanel.vue`: desautorización |
+| `PATCH /registrations/:address` | Escritura | `EditProfile.vue`: actualización de nombre |
+| `POST /authorize/:address` | Escritura | `AdminPanel.vue`: autorización de creador |
+| `POST /unauthorize/:address` | Escritura | `AdminPanel.vue`: desautorización de creador |
+| `POST /create` | Escritura | `CreateCall.vue`: registro de llamado en BD |
 
 ### Contrato (CFPFactory)
 
 | Método | Tipo de interacción | Uso en web |
 |--------|--------------------|------------|
-| `creatorsCount()` | Lectura (`JsonRpcProvider`) | `CreatorsPage.vue`: total de creadores |
-| `creatorsList(uint)` | Lectura (`JsonRpcProvider`) | `CreatorsPage.vue`: dirección de cada creador |
-| `register()` | Escritura (MetaMask) | `RegisterPage.vue`: registro on-chain |
-| `isRegistered(address)` | Lectura (API) | API server: verifica estado |
-| `isAuthorized(address)` | Lectura (API) | API server: verifica autorización |
+| `register()` | Escritura (MetaMask) | `RegisterPage.vue`: registro on-chain del creador |
+| `create(callId, timestamp)` | Escritura (MetaMask) | `CreateCall.vue`: creación on-chain del llamado |
+
+**Nota:** las lecturas on-chain (`creatorsCount`, `creatorsList`, `getAllPending`, `createdByCount`, `createdBy`, `calls`, `closingTime`) las realiza el servidor API, no el frontend. El frontend solo interactúa con el contrato vía MetaMask para escribir (`register`, `create`).
 
 ## Manejo de errores
 
@@ -154,8 +194,8 @@ Todas las acciones administrativas requieren confirmación explícita mediante u
 
 | Estado | Significado |
 |--------|-------------|
-| `pending` | Solicitante registrado en API pero no en contrato, o desautorizado |
-| `registered` | Registrado en ambos, pendiente de autorización |
+| `pending` | Solicitante desautorizado (estaba authorized y fue revertido) |
+| `registered` | Registrado on-chain, pendiente de autorización |
 | `authorized` | Autorizado por el administrador para crear llamados |
 
 ## Firma EIP-712
@@ -187,6 +227,11 @@ El `chainId` está hardcodeado en `31337` (Hardhat local). MetaMask debe estar c
 - `nonce` (uint256)
 - `target` (address)
 
+**CreateRequest** — usado en `POST /create`:
+- `operation` (string): `"create"`
+- `contract` (address)
+- `callId` (bytes32)
+
 ## Estructura del proyecto
 
 ```
@@ -198,16 +243,21 @@ web/
 ├── postcss.config.js
 ├── README.md
 └── src/
-    ├── main.js                # Bootstrap de Vue + Router
-    ├── App.vue                # Componente raíz (wallet, rol, ABI)
+    ├── main.js                # Bootstrap de Vue + Router + Pinia
+    ├── App.vue                # Componente raíz (wallet)
     ├── assets/
-    │   └── main.css           # Directivas Tailwind 
+    │   └── main.css           # Directivas Tailwind
+    ├── stores/                # Pinia stores (estado compartido)
+    │   ├── blockchain.js      # account, signer, chainId
+    │   ├── contract.js        # factoryABI, factoryAddress, urls
+    │   ├── role.js            # rol del usuario conectado
+    │   └── registration.js    # estado de registración
     ├── components/
     │   ├── Header.vue         # Barra de navegación
     │   ├── WalletStatus.vue   # Conectar/desconectar MetaMask
     │   └── RegistrationStatus.vue  # Badge de estado
     ├── utils/
-    │   └── signatures.js      # Helpers EIP-712
+    │   └── signatures.js      # Helpers EIP-712 (register, create, admin)
     ├── router/
     │   └── index.js           # Definición de rutas
     └── views/
@@ -216,5 +266,7 @@ web/
         ├── CallsPage.vue
         ├── RegisterPage.vue
         ├── CreatorDashboard.vue
+        ├── EditProfile.vue
+        ├── CreateCall.vue
         └── AdminPanel.vue
 ```

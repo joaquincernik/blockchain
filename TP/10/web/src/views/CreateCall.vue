@@ -6,7 +6,7 @@
       </RouterLink>
     </div>
 
-    <h1 class="text-2xl font-bold text-gray-900 mb-6">Crear Llamado</h1>
+    <h1 class="text-2xl font-title font-bold text-gray-900 mb-6">Crear Llamado</h1>
 
     <div v-if="!account" class="px-4 py-3 bg-yellow-50 border border-yellow-200 text-yellow-800 text-sm rounded-lg">
       Conectá tu wallet para crear un llamado.
@@ -16,7 +16,7 @@
       La cuenta administradora no puede crear llamados.
     </div>
 
-    <div v-else-if="!isAuthorized" class="px-4 py-3 bg-yellow-50 border border-yellow-200 text-yellow-800 text-sm rounded-lg">
+    <div v-else-if="!registration.isAuthorized" class="px-4 py-3 bg-yellow-50 border border-yellow-200 text-yellow-800 text-sm rounded-lg">
       Necesitás estar autorizado como creador para crear llamados.
       <RouterLink to="/dashboard" class="text-red-600 hover:text-red-700 underline ml-1">Ver estado</RouterLink>
     </div>
@@ -73,30 +73,28 @@
 </template>
 
 <script setup>
-import { ref, watch } from "vue"
+import { ref } from "vue"
 import axios from "axios"
 import { ethers } from "ethers"
 import { signCreateRequest } from "../utils/signatures.js"
+import { storeToRefs } from "pinia"
+import { useBlockchainStore } from "../stores/blockchain"
+import { useContractStore } from "../stores/contract"
+import { useRoleStore } from "../stores/role"
+import { useRegistrationStore } from "../stores/registration"
 
-const props = defineProps(["account", "signer", "role", "apiUrl", "hardhatUrl", "factoryAddress", "factoryABI"])
+const blockchain = useBlockchainStore()
+const contract = useContractStore()
+const { account } = storeToRefs(blockchain)
+const { role } = storeToRefs(useRoleStore())
+const registration = useRegistrationStore()
 
-const isAuthorized = ref(false)
 const callTitle = ref("")
 const callDescription = ref("")
 const callClosingTime = ref("")
 const creating = ref(false)
 const createError = ref(null)
 const createSuccess = ref(false)
-
-watch(() => props.account, async () => {
-  if (!props.account) return
-  try {
-    const res = await axios.get(`${props.apiUrl}/registrations/${props.account}`)
-    isAuthorized.value = res.data.status === "authorized"
-  } catch {
-    isAuthorized.value = false
-  }
-}, { immediate: true })
 
 function computeCallId(title, description) {
   const encoded = ethers.encodeRlp([
@@ -107,7 +105,7 @@ function computeCallId(title, description) {
 }
 
 async function handleCreateCall() {
-  if (!props.account || !props.signer || !props.factoryAddress || !props.factoryABI) return
+  if (!blockchain.account || !blockchain.signer || !contract.factoryAddress || !contract.factoryABI) return
 
   creating.value = true
   createError.value = null
@@ -125,12 +123,12 @@ async function handleCreateCall() {
   }
 
   try {
-    const contract = new ethers.Contract(props.factoryAddress, props.factoryABI, props.signer)
-    const tx = await contract.create(callId, closingTimestamp)
+    const c = new ethers.Contract(contract.factoryAddress, contract.factoryABI, blockchain.signer)
+    const tx = await c.create(callId, closingTimestamp)
     await tx.wait()
 
-    const signature = await signCreateRequest(props.signer, props.factoryAddress, callId)
-    await axios.post(`${props.apiUrl}/create`, {
+    const signature = await signCreateRequest(blockchain.signer, contract.factoryAddress, callId)
+    await axios.post(`${contract.apiUrl}/create`, {
       callId,
       title,
       description,
@@ -143,7 +141,8 @@ async function handleCreateCall() {
     callClosingTime.value = ""
   } catch (err) {
     if (err.code === "ACTION_REJECTED" || err.code === 4001) {
-      createError.value = "Transacción rechazada en MetaMask"
+      createError.value = "Firma rechazada en MetaMask"
+      
     } else if (err.response) {
       createError.value = err.response.data.message || "Error en la API"
     } else {
