@@ -13,6 +13,7 @@ contract CFPFactory {
     enum AccountStatus {
         None,
         Pending,
+        Registered,
         Authorized
     }
     struct CallForProposals {
@@ -22,7 +23,7 @@ contract CFPFactory {
 
     struct AccountInfo {
         AccountStatus status;
-        uint pendingIndex;
+        uint index; //esta numero me sirve para saber en que posicion esta del array de pending o de creators
     }
 
     // ------
@@ -64,10 +65,7 @@ contract CFPFactory {
     }
 
     modifier accountNotAdmin(address sender) {
-        require(
-            sender != admin,
-            "El administrador no se puede registrar"
-        );
+        require(sender != admin, "El administrador no se puede registrar");
         _;
     }
 
@@ -120,9 +118,6 @@ contract CFPFactory {
 
         cfpMapping[callId] = CallForProposals(msg.sender, newCFP);
 
-        if (createdByMapping[msg.sender].length == 0) {
-            creatorsList.push(msg.sender); // sender a la lista de creadores
-        }
         createdByMapping[msg.sender].push(callId); // id del contrato creado a la lista de contratos creados por el sender
 
         emit CFPCreated(msg.sender, callId, newCFP);
@@ -147,9 +142,6 @@ contract CFPFactory {
     {
         CFP newCFP = CFP((new CFP)(callId, timestamp));
 
-        if (createdByMapping[creator].length == 0) {
-            creatorsList.push(creator); // sender a la lista de creadores
-        }
         createdByMapping[creator].push(callId); // id del contrato creado a la lista de contratos creados por el sender
 
         cfpMapping[callId] = CallForProposals(creator, newCFP);
@@ -194,10 +186,14 @@ contract CFPFactory {
      *  El registro queda en estado pendiente hasta que el dueño de la factoría lo autorice.
      *  Si ya se ha registrado, revierte con el mensaje "Ya se ha registrado"
      */
-    function register() public accountNotRegistered(msg.sender) accountNotAdmin(msg.sender) {
+    function register()
+        public
+        accountNotRegistered(msg.sender)
+        accountNotAdmin(msg.sender)
+    {
         pendingList.push(msg.sender);
-        accountMapping[msg.sender].status = AccountStatus.Pending;
-        accountMapping[msg.sender].pendingIndex = pendingList.length;
+        accountMapping[msg.sender].status = AccountStatus.Registered;
+        accountMapping[msg.sender].index = pendingList.length - 1;
         emit CreatorRegistered(msg.sender);
     }
 
@@ -207,10 +203,13 @@ contract CFPFactory {
      *  Si la cuenta se ha registrado y está pendiente, la quita de la lista de pendientes.
      */
     function authorize(address creator) public onlyFactoryCreator {
-        if (accountMapping[creator].status == AccountStatus.Pending) {
-            deleteEntry(accountMapping[creator].pendingIndex, pendingList);
+        if (accountMapping[creator].status == AccountStatus.Registered) {
+            deleteEntry(accountMapping[creator].index, pendingList);
         }
+        creatorsList.push(creator);
         accountMapping[creator].status = AccountStatus.Authorized;
+        accountMapping[creator].index = creatorsList.length - 1;
+
         emit CreatorAuthorized(creator);
     }
 
@@ -220,12 +219,14 @@ contract CFPFactory {
      *  Si la cuenta se ha registrado y está pendiente, la quita de la lista de pendientes.
      */
     function unauthorize(address creator) public onlyFactoryCreator {
-        if (accountMapping[creator].status == AccountStatus.Pending) {
-            deleteEntry(accountMapping[creator].pendingIndex, pendingList);
+        if (accountMapping[creator].status == AccountStatus.Registered) {
+            deleteEntry(accountMapping[creator].index, pendingList);
+        }
+        if (accountMapping[creator].status == AccountStatus.Authorized) {
+            deleteEntry(accountMapping[creator].index, creatorsList);
         }
         accountMapping[creator].status = AccountStatus.None;
         emit CreatorUnauthorized(creator);
-
     }
 
     // Devuelve la lista de todas las registraciones pendientes.
@@ -280,7 +281,7 @@ contract CFPFactory {
         if (index < last) {
             //si no esta en el ultimo lugar hago esto
             array[index] = array[last]; //remplazo el que se va a ir por el ultimo
-            accountMapping[array[index]].pendingIndex = index;
+            accountMapping[array[index]].index = index;
         }
         array.pop();
     }

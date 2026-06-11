@@ -27,6 +27,24 @@ export async function signRegisterRequest(signer, factoryAddress, nonce, name) {
   return signer.signTypedData(domain(factoryAddress), types, value)
 }
 
+export async function signCreateRequest(signer, factoryAddress, callId) {
+  const types = {
+    CreateRequest: [
+      { name: "operation", type: "string" },
+      { name: "contract", type: "address" },
+      { name: "callId", type: "bytes32" },
+    ],
+  }
+
+  const value = {
+    operation: "create",
+    contract: factoryAddress.toLowerCase(),
+    callId: callId.toLowerCase(),
+  }
+
+  return signer.signTypedData(domain(factoryAddress), types, value)
+}
+
 export async function signAdminAction(signer, factoryAddress, nonce, target, operation) {
   const types = {
     AdminActionRequest: [

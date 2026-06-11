@@ -140,9 +140,9 @@ app.patch(
   validateBytesName,
   registrationController.registrationsPatch,
 );
-
 app.get("/admin/nonce", registrationController.getAdminNonce);
 app.get("/admin/address", registrationController.getAdminAddress);
+app.get("/admin/pending-creators", registrationController.getPendingCreators);
 app.post(
   "/authorize/:address",
   validateHeader,
@@ -172,13 +172,10 @@ app.get("/proposal-data/:call_id/:proposal", cfpController.proposalData);
 
 async function handle(evt, db) {
   try {
-    console.log('====================================');
-    console.log("escuhce algooooo");
-    console.log('====================================');
+    console.log("SE ESCUCHO UN EVENTO Y SE SINCRONIZO CON BD");
+
+    //que el creator registerted se maneje enteramente con la api
     if (evt.eventName == "CreatorRegistered") {
-      console.log('====================================');
-      console.log("registraa");
-      console.log('====================================');
       let addressRegistred = evt.args[0].toLowerCase();
       let registrationDb = await registrationsRepository.getRegistrationsDb(
         db,
@@ -247,8 +244,13 @@ async function polling(db) {
       }
     }
   } catch (err) {
-    console.error("El nodo Hardhat parece estar caído. Eliminando base de datos...", err.message);
+    console.error(
+      "El nodo Hardhat parece estar caído. Eliminando base de datos...",
+      err.message,
+    );
     await deleteDatabase();
+    console.error("Cerrando servidor por caída del nodo...");
+    process.exit(1);
   }
 }
 app.listen(PORT, async () => {

@@ -12,9 +12,9 @@
                     <RouterLink to="/creators" class="text-gray-600 hover:text-red-600 transition-colors">
                         Creadores
                     </RouterLink>
-                   <!--  <RouterLink to="/calls" class="text-gray-600 hover:text-red-600 transition-colors">
+                    <RouterLink to="/calls" class="text-gray-600 hover:text-red-600 transition-colors">
                         Llamados
-                    </RouterLink> -->
+                    </RouterLink>
                     <RouterLink v-if="account && role !== 'admin'" to="/register" class="text-gray-600 hover:text-red-600 transition-colors">
                         Registrarse
                     </RouterLink>

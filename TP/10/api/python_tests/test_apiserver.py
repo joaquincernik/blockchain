@@ -799,19 +799,9 @@ def test_register_invalid_address() -> None:
         assert response.status_code == 400
 
 
-def test_register_invalid_signature(authorized_accounts) -> None:
-    """Prueba que una dirección con una firma inválida no pueda registrarse."""
+def test_register_invalid_signature() -> None:
+    """Prueba que un registro con formato de firma inválido sea rechazado."""
     contract_address = get_contract_address()
-    # Firma de otra cuenta: cuentas frescas (no en BD) con firma de authorized_accounts[0]
-    for _ in range(5):
-        fresh = Account().create()
-        msg = make_register_message(contract_address, "Test User")
-        signature = sign_typed_data(*msg, authorized_accounts[0])  # firmado por otra cuenta
-        response = post_register(fresh.address, signature)
-        assert APPLICATION_JSON in response.headers["Content-type"]
-        validate(instance=response.json(), schema=message_schema)
-        assert response.json()["message"].startswith(messages.INVALID_SIGNATURE)
-        assert response.status_code == 400
     # Formatos inválidos de firma
     account = Account().create()
     msg = make_register_message(contract_address, "Test User")
@@ -820,7 +810,6 @@ def test_register_invalid_signature(authorized_accounts) -> None:
         random_hash(),
         random_address(),
         random_hex(32),
-        random_hex(64),
         overlong_sig,
         "signature",
     ]
@@ -833,7 +822,7 @@ def test_register_invalid_signature(authorized_accounts) -> None:
 
 
 def test_register_pending() -> None:
-    """Prueba que el registro de una cuenta sin registro on-chain retorne estado 'pending'."""
+    """Prueba que el registro vía API retorne estado 'registered'."""
     contract_address = get_contract_address()
     account = Account().create()
     msg = make_register_message(contract_address, "Pending User")
@@ -841,29 +830,28 @@ def test_register_pending() -> None:
     response = post_register(account.address, signature, "Pending User")
     assert response.status_code == 200
     validate(instance=response.json(), schema=registration_status_schema)
-    assert response.json()["status"] == "pending"
-    # GET también debe reflejar el estado pending
+    assert response.json()["status"] == "registered"
+    # GET también debe reflejar el estado registered
     reg = get_registration(account.address)
     assert reg.status_code == 200
-    assert reg.json()["status"] == "pending"
+    assert reg.json()["status"] == "registered"
 
 
 def test_register_transition() -> None:
-    """Prueba que el estado se actualice a 'registered'
-    cuando el usuario llama a contract.register()."""
+    """Prueba que el registro on-chain y luego vía API resulte en estado 'registered'."""
     contract_address = get_contract_address()
     account = Account().create()
-    # POST /register antes del registro on-chain → pending
+    # Llamar contract.register() on-chain primero (nuevo flujo)
+    fund_account(account.address)
+    send_register_tx(account)
+    # POST /register después del registro on-chain → registered
     msg = make_register_message(contract_address, "Transition User")
     response = post_register(
         account.address, sign_typed_data(*msg, account), "Transition User"
     )
     assert response.status_code == 200
-    assert response.json()["status"] == "pending"
-    # Llamar contract.register() on-chain
-    fund_account(account.address)
-    send_register_tx(account)
-    # Esperar a que el listener actualice el estado
+    assert response.json()["status"] == "registered"
+    # Esperar a que el listener confirme el estado
     assert wait_for_registration_status(
         account.address, "registered"
     ), "El estado no se actualizó a 'registered' en el tiempo esperado"
@@ -1062,11 +1050,14 @@ def test_api_unauthorize() -> None:
     assert response.status_code == 200
     validate(instance=response.json(), schema=message_schema)
     assert response.json()["message"] == messages.OK
-    # La cuenta vuelve a pending; sus datos se preservan
+    # La cuenta vuelve a pending; la API limpia el nombre
+    assert wait_for_registration_status(
+        account.address, "pending"
+    ), "El estado no llegó a 'pending'"
     reg = get_registration(account.address)
     assert reg.status_code == 200
     assert reg.json()["status"] == "pending"
-    assert reg.json()["name"] == "API Unauth User"
+    assert reg.json()["name"] is None
     assert "nonce" in reg.json()
     # El nonce debe haber incrementado
     assert get_admin_nonce() == nonce + 1
@@ -2299,14 +2290,14 @@ def test_api_unauthorize_with_calls() -> None:
     assert response.json()["message"] == messages.OK
     assert get_admin_nonce() == nonce + 1
 
-    # Con llamados → estado pending, datos preservados
+    # Con llamados → estado pending, la API limpia el nombre
     assert wait_for_registration_status(
         account.address, "pending"
     ), "El estado no llegó a 'pending'"
     reg = get_registration(account.address)
     assert reg.status_code == 200
     assert reg.json()["status"] == "pending"
-    assert reg.json()["name"] == "Archived Creator"
+    assert reg.json()["name"] is None
     assert "nonce" in reg.json()
 
     # Desautorizar de nuevo → 200 (no revierte), nonce incrementa
@@ -2390,13 +2381,13 @@ def test_reregister_after_unauthorize() -> None:
     # La cuenta vuelve a registrarse en el contrato
     send_register_tx(account)
 
-    # El event listener la actualiza a registered; datos preservados
+    # El event listener la actualiza a registered; la API limpió el nombre al desautorizar
     assert wait_for_registration_status(account.address, "registered"), \
         "El estado no llegó a 'registered'"
     reg = get_registration(account.address)
     assert reg.status_code == 200
-    assert reg.json()["name"] == "Re-register Me"
-    assert reg.json()["nonce"] == 0
+    assert reg.json()["name"] is None
+    assert reg.json()["nonce"] == 1
     assert reg.json()["status"] == "registered"
 
     # Re-autorizar

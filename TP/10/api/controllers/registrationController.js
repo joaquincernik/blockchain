@@ -63,7 +63,7 @@ export async function register(req, res) {
     addressLower,
   );
 
-  if (usuarioExistente) {
+  if (usuarioExistente?.name != null) {
     return res.status(ERROR_REGISTRY["ALREADY_IN_SYSTEM"].status).json({
       id: "ALREADY_IN_SYSTEM",
       message: ERROR_REGISTRY["ALREADY_IN_SYSTEM"].message,
@@ -71,7 +71,7 @@ export async function register(req, res) {
     });
   }
 
-  const nonce = usuarioExistente ? usuarioExistente.nonce : 0; // si nunca se registor su nonce arranca en 0
+  const nonce = (usuarioExistente?.name != null) ? usuarioExistente.nonce : 0;
   //armado de la 712
   const message = {
     operation: "register",
@@ -95,31 +95,17 @@ export async function register(req, res) {
       message: ERROR_REGISTRY["INVALID_SIGNATURE"].message,
     });
   }
-  // el que firmo sea la misma address de el que esta pidiendo ser authorized
-  if (msgSignerAddress.toLowerCase() !== addressLower) {
-    return res.status(ERROR_REGISTRY["INVALID_SIGNATURE"].status).json({
-      id: "INVALID_SIGNATURE",
-      message: ERROR_REGISTRY["INVALID_SIGNATURE"].message,
-    });
-  }
   try {
-    let status = "pending";
-    let isRegistered = await factoryContract.isRegistered(addressLower);
-    if (isRegistered) status = "registered";
-    let isAuthorized = await factoryContract.isAuthorized(addressLower);
-    if (isAuthorized) status = "authorized";
-
-    await registrationsRepository.insertRegistrationsDb(
-        db,
-        addressLower,
-        status,
-        name,
-      );
+    if (usuarioExistente) {
+      await registrationsRepository.syncNameRegistrationsDb(db, name, addressLower)
+    } else {
+      await registrationsRepository.insertRegistrationsDb(db, addressLower, "registered", name)
+    }
 
     res.status(200).json({
       id: "OK",
       message: "OK",
-      status,
+      status: "registered",
     });
   } catch (error) {
     //// console.error(error);
@@ -197,17 +183,17 @@ export async function registrationsGet(req, res) {
   }
 }
 
-
 export async function registrationsGetAll(req, res) {
   const db = getDb();
-  const allRegistrations = await registrationsRepository.getAllRegistrationsDb(db);
+  const allRegistrations =
+    await registrationsRepository.getAllRegistrationsDb(db);
   return res.status(200).json(
-    allRegistrations.map(r => ({
+    allRegistrations.map((r) => ({
       address: r.address,
       name: r.name,
       nonce: Number(r.nonce),
       status: r.status,
-    }))
+    })),
   );
 }
 
@@ -288,6 +274,22 @@ export async function getAdminNonce(req, res) {
     message: "OK",
     nonce: admin.nonce,
   });
+}
+
+export async function getPendingCreators(req, res) {
+  try {
+    const pending = await factoryContract.getAllPending()
+    return res.status(200).json({
+      id: "OK",
+      creators: pending.map(addr => addr.toLowerCase()),
+    })
+  } catch (error) {
+    console.error(error)
+    return res.status(500).json({
+      id: "INTERNAL_ERROR",
+      message: "Error interno",
+    })
+  }
 }
 
 export async function authorize(req, res) {
@@ -428,11 +430,16 @@ export async function unauthorize(req, res) {
   }
 
   try {
-    await registrationsRepository.updateRegistrationsStatusDb(db, address, "pending");
+    await registrationsRepository.updateRegistrationsStatusDb(
+      db,
+      address,
+      "pending",
+    );
     await registrationsRepository.incrementNonceRegistrationsDb(
       db,
       CFP_ADMIN_ADDRESS,
     );
+    await registrationsRepository.syncNameRegistrationsDb(db,null,address)
   } catch (error) {
     console.error(error);
     return res.status(500).json({

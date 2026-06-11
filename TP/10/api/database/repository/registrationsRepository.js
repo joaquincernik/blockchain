@@ -59,4 +59,12 @@ export async function updateNameRegistrationsDb(db, name, address) {
     `;
   await db.run(sql, [name, address]);
 }
+export async function syncNameRegistrationsDb(db, name, address) {
+  const sql = `UPDATE registrations 
+      SET name = ?
+      WHERE address = ?
+    `;
+  await db.run(sql, [name, address]);
+  
+}
 

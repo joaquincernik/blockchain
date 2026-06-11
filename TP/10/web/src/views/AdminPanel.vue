@@ -3,7 +3,7 @@
     <h1 class="text-2xl font-bold text-gray-900 mb-6">Panel de Administración</h1>
 
     <div v-if="!account" class="px-4 py-3 bg-yellow-50 border border-yellow-200 text-yellow-800 text-sm rounded-lg">
-      Conectá tu wallet para acceder al panel de administración. 
+      Conectá tu wallet para acceder al panel de administración.
     </div>
 
     <div v-else-if="role !== 'admin'" class="px-4 py-3 bg-yellow-50 border border-yellow-200 text-yellow-800 text-sm rounded-lg">
@@ -12,107 +12,126 @@
 
     <template v-else>
       <div class="bg-white border border-gray-200 rounded-lg p-4 mb-6 flex items-center justify-between">
-        <div class="space-y-1">
-          <p class="text-sm text-gray-500">
-            Admin: <span class="font-mono text-gray-700">{{ adminAddress }}</span>
-          </p>
-          <p class="text-sm text-gray-500">
-            Nonce: <span class="font-mono text-gray-700">{{ adminNonce }}</span>
-          </p>
-        </div>
-        <button
-          @click="loadRegistrations"
-          :disabled="loading"
-          class="px-4 py-2 bg-gray-100 text-gray-700 text-sm rounded-lg hover:bg-gray-200 disabled:opacity-50 transition-colors"
-        >
+        <p class="text-sm text-gray-500">
+          Admin: <span class="font-mono text-gray-700">{{ adminAddress }}</span>
+        </p>
+        <button @click="loadOnchainCreators" :disabled="loading"
+          class="px-4 py-2 bg-gray-100 text-gray-700 text-sm rounded-lg hover:bg-gray-200 disabled:opacity-50">
           {{ loading ? 'Cargando…' : 'Refrescar' }}
         </button>
       </div>
 
-      <div v-if="actionMsg" class="mb-4 px-4 py-3 rounded-lg text-sm"
-        :class="actionMsgType === 'error' ? 'bg-red-50 border border-red-200 text-red-700' : 'bg-green-50 border border-green-200 text-green-700'">
-        {{ actionMsg }}
+      <div v-if="error" class="mb-4 px-4 py-3 rounded-lg text-sm bg-red-50 border border-red-200 text-red-700">
+        {{ error }}
+      </div>
+      <div v-if="success" class="mb-4 px-4 py-3 rounded-lg text-sm bg-green-50 border border-green-200 text-green-700">
+        {{ success }}
       </div>
 
-      <div v-if="loading && registrations.length === 0" class="text-gray-500 py-8 text-center">
-        Cargando solicitudes…
-      </div>
+      <div class="border border-gray-200 rounded-lg p-6 mb-6">
+        <h2 class="text-lg font-semibold text-gray-900 mb-4">Creadores en Blockchain</h2>
 
-      <div v-else-if="registrations.length === 0" class="text-gray-500 py-8 text-center">
-        No hay solicitudes de registro.
-      </div>
+        <div v-if="loading" class="text-gray-500 text-sm">Cargando creadores…</div>
 
-      <div v-else class="overflow-x-auto">
-        <table class="w-full text-sm text-left">
-          <thead class="text-gray-500 uppercase text-xs border-b border-gray-200">
-            <tr>
-              <th class="px-4 py-3 font-medium">Dirección</th>
-              <th class="px-4 py-3 font-medium">Nombre</th>
-              <th class="px-4 py-3 font-medium">Nonce</th>
-              <th class="px-4 py-3 font-medium">Estado</th>
-              <th class="px-4 py-3 font-medium">Acción</th>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-gray-100">
-            <tr v-for="r in registrations" :key="r.address" class="hover:bg-gray-50">
-              <td class="px-4 py-3 font-mono text-gray-700 text-xs">{{ r.address }}</td>
-              <td class="px-4 py-3 text-gray-700">{{ r.name || '—' }}</td>
-              <td class="px-4 py-3 text-gray-500">{{ r.nonce }}</td>
-              <td class="px-4 py-3">
-                <RegistrationStatus :status="r.status" />
-              </td>
-              <td class="px-4 py-3">
-                <button
-                  v-if="r.status === 'registered'"
-                  @click="confirmAuthorize(r)"
-                  :disabled="actingAddress === r.address"
-                  class="px-3 py-1 bg-green-600 text-white text-xs rounded-lg hover:bg-green-700 disabled:opacity-50 transition-colors"
-                >
-                  {{ actingAddress === r.address ? '…' : 'Autorizar' }}
-                </button>
-                <button
-                  v-if="r.status === 'authorized'"
-                  @click="confirmUnauthorize(r)"
-                  :disabled="actingAddress === r.address"
-                  class="px-3 py-1 bg-red-600 text-white text-xs rounded-lg hover:bg-red-700 disabled:opacity-50 transition-colors"
-                >
-                  {{ actingAddress === r.address ? '…' : 'Desautorizar' }}
-                </button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+        <div v-else-if="pendingCreators.length === 0 && onchainCreators.length === 0" class="text-gray-500 text-sm">
+          No hay creadores activos en este momento.
+        </div>
 
-      <div v-if="confirmTarget" class="fixed inset-0 bg-black/40 flex items-center justify-center z-50">
-        <div class="bg-white rounded-lg p-6 max-w-sm mx-4 shadow-xl">
-          <p class="text-sm text-gray-700 mb-4">
-            {{ confirmAction === 'authorize' ? '¿Autorizar' : '¿Desautorizar' }} a
-            <span class="font-mono text-xs">{{ confirmTarget.address }}</span>?
-          </p>
-          <p class="text-xs text-gray-500 mb-4">
-            {{ confirmAction === 'authorize'
-              ? 'Se firmará una acción EIP-712 y se enviará al contrato.'
-              : 'Se eliminará su autorización en el contrato.' }}
-          </p>
-          <div class="flex justify-end gap-3">
-            <button
-              @click="confirmTarget = null"
-              class="px-4 py-2 bg-gray-100 text-gray-700 text-sm rounded-lg hover:bg-gray-200 transition-colors"
-            >
-              Cancelar
-            </button>
-            <button
-              @click="executeAction"
-              :disabled="acting"
-              class="px-4 py-2 text-white text-sm rounded-lg disabled:opacity-50 transition-colors"
-              :class="confirmAction === 'authorize' ? 'bg-green-600 hover:bg-green-700' : 'bg-red-600 hover:bg-red-700'"
-            >
-              {{ acting ? 'Procesando…' : 'Confirmar' }}
-            </button>
+        <div v-else class="space-y-6">
+          <div v-if="pendingCreators.length > 0">
+            <h3 class="text-sm font-semibold text-gray-700 mb-2">Pendientes de autorizar</h3>
+            <div class="overflow-x-auto">
+              <table class="w-full text-sm text-left">
+                <thead class="text-gray-500 uppercase text-xs border-b border-gray-200">
+                  <tr><th class="px-4 py-3 font-medium">#</th><th class="px-4 py-3 font-medium">Dirección</th><th class="px-4 py-3 font-medium">Acción</th></tr>
+                </thead>
+                <tbody class="divide-y divide-gray-100">
+                  <tr v-for="(c, i) in pendingCreators" :key="c.address" class="hover:bg-gray-50">
+                    <td class="px-4 py-3 text-gray-400">{{ i + 1 }}</td>
+                    <td class="px-4 py-3 font-mono text-gray-700 text-xs">{{ c.address }}</td>
+                    <td class="px-4 py-3">
+                      <div class="flex gap-2">
+                        <button @click="authorizeCreator(c)" :disabled="loading"
+                          class="px-3 py-1 bg-green-600 text-white text-xs rounded-lg hover:bg-green-700 disabled:opacity-50">
+                          Autorizar
+                        </button>
+                        <button @click="unauthorizeCreator(c)" :disabled="loading"
+                          class="px-3 py-1 bg-red-600 text-white text-xs rounded-lg hover:bg-red-700 disabled:opacity-50">
+                          Desautorizar
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div v-if="onchainCreators.length > 0">
+            <h3 class="text-sm font-semibold text-gray-700 mb-2">Autorizados</h3>
+            <div class="overflow-x-auto">
+              <table class="w-full text-sm text-left">
+                <thead class="text-gray-500 uppercase text-xs border-b border-gray-200">
+                  <tr><th class="px-4 py-3 font-medium">#</th><th class="px-4 py-3 font-medium">Dirección</th><th class="px-4 py-3 font-medium">Acción</th></tr>
+                </thead>
+                <tbody class="divide-y divide-gray-100">
+                  <tr v-for="(c, i) in onchainCreators" :key="c.address" class="hover:bg-gray-50">
+                    <td class="px-4 py-3 text-gray-400">{{ i + 1 }}</td>
+                    <td class="px-4 py-3 font-mono text-gray-700 text-xs">{{ c.address }}</td>
+                    <td class="px-4 py-3">
+                      <button @click="unauthorizeCreator(c)" :disabled="loading"
+                        class="px-3 py-1 bg-red-600 text-white text-xs rounded-lg hover:bg-red-700 disabled:opacity-50">
+                        Desautorizar
+                      </button>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       </div>
+
+      <div class="border border-gray-200 rounded-lg p-6">
+        <h2 class="text-lg font-semibold text-gray-900 mb-4">Información de Base de Datos</h2>
+        <button @click="loadDbInfo" :disabled="dbLoading"
+          class="mb-4 px-4 py-2 bg-gray-100 text-gray-700 text-sm rounded-lg hover:bg-gray-200 disabled:opacity-50">
+          {{ dbLoading ? 'Cargando…' : 'Mostrar más información de la base de datos' }}
+        </button>
+        <div v-if="dbInfo.length > 0" class="overflow-x-auto">
+          <table class="w-full text-sm text-left">
+            <thead class="text-gray-500 uppercase text-xs border-b border-gray-200">
+              <tr><th class="px-4 py-3 font-medium">Dirección</th><th class="px-4 py-3 font-medium">Nombre</th><th class="px-4 py-3 font-medium">Nonce</th><th class="px-4 py-3 font-medium">Estado</th></tr>
+            </thead>
+            <tbody class="divide-y divide-gray-100">
+              <tr v-for="r in dbInfo" :key="r.address" class="hover:bg-gray-50">
+                <td class="px-4 py-3 font-mono text-gray-700 text-xs">{{ r.address }}</td>
+                <td class="px-4 py-3 text-gray-700">{{ r.name || '—' }}</td>
+                <td class="px-4 py-3 text-gray-500">{{ r.nonce }}</td>
+                <td class="px-4 py-3">
+                  <span v-if="r.status === 'authorized'"
+                    class="inline-block px-2 py-0.5 text-xs font-medium rounded-full bg-green-100 text-green-700">
+                    Autorizado
+                  </span>
+                  <span v-else-if="r.status === 'registered'"
+                    class="inline-block px-2 py-0.5 text-xs font-medium rounded-full bg-yellow-100 text-yellow-700">
+                    Registrado
+                  </span>
+                  <span v-else
+                    class="inline-block px-2 py-0.5 text-xs font-medium rounded-full bg-gray-100 text-gray-600">
+                    Pendiente
+                  </span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div v-else-if="dbLoaded" class="text-gray-500 text-sm">
+          No hay información adicional en la base de datos.
+        </div>
+      </div>
+
+
     </template>
   </div>
 </template>
@@ -120,111 +139,111 @@
 <script setup>
 import { ref, onMounted } from "vue"
 import axios from "axios"
-import RegistrationStatus from "../components/RegistrationStatus.vue"
+import { ethers } from "ethers"
 import { signAdminAction } from "../utils/signatures.js"
 
-const props = defineProps(["account", "signer", "role", "apiUrl", "factoryAddress"])
+const props = defineProps(["account", "signer", "role", "apiUrl", "factoryAddress", "factoryABI", "hardhatUrl"])
 
 const adminAddress = ref("")
-const adminNonce = ref(null)
-const registrations = ref([])
 const loading = ref(false)
-const acting = ref(false)
-const actingAddress = ref(null)
-const actionMsg = ref(null)
-const actionMsgType = ref("error")
-const confirmTarget = ref(null)
-const confirmAction = ref(null)
+const error = ref(null)
+const success = ref(null)
+const onchainCreators = ref([])
+const pendingCreators = ref([])
+const dbInfo = ref([])
+const dbLoading = ref(false)
+const dbLoaded = ref(false)
 
 onMounted(async () => {
-  await loadAdminInfo()
-  await loadRegistrations()
+  try {
+    const addrRes = await axios.get(`${props.apiUrl}/admin/address`)
+    adminAddress.value = addrRes.data.address
+  } catch {
+    error.value = "Error al cargar información del administrador"
+  }
+  await loadOnchainCreators()
 })
 
-async function loadAdminInfo() {
-  
-  try {
-    const [addrRes, nonceRes] = await Promise.all([
-      axios.get(`${props.apiUrl}/admin/address`),
-      axios.get(`${props.apiUrl}/admin/nonce`),
-    ])
-    adminAddress.value = addrRes.data.address
-    adminNonce.value = nonceRes.data.nonce
-  } catch {
-    actionMsg.value = "Error al cargar información del administrador"
-    actionMsgType.value = "error"
-  }
-}
-
-async function loadRegistrations() {
+async function loadOnchainCreators() {
+  if (!props.factoryABI || !props.factoryAddress) return
   loading.value = true
-  actionMsg.value = null
+  error.value = null
   try {
-    const res = await axios.get(`${props.apiUrl}/registrations`)
-    registrations.value = res.data
-    registrations.value = registrations.value.filter(r => r.address !== adminAddress.value) 
-  } catch {
-    registrations.value = []
-    actionMsg.value = "No se pudieron cargar las solicitudes"
-    actionMsgType.value = "error"
+    const provider = new ethers.JsonRpcProvider(props.hardhatUrl)
+    const contract = new ethers.Contract(props.factoryAddress, props.factoryABI, provider)
+
+    const count = Number(await contract.creatorsCount())
+    const authorized = []
+    for (let i = 0; i < count; i++) {
+      const addr = await contract.creatorsList(i)
+      authorized.push({ index: i, address: addr.toLowerCase() })
+    }
+    onchainCreators.value = authorized
+
+    try {
+      const res = await axios.get(`${props.apiUrl}/admin/pending-creators`)
+      pendingCreators.value = (res.data.creators || [])
+        .filter(addr => !authorized.some(a => a.address === addr))
+        .map(addr => ({ address: addr }))
+    } catch {
+      pendingCreators.value = []
+    }
+  } catch (err) {
+    error.value = "Error al cargar creadores on-chain: " + err.message
   } finally {
     loading.value = false
   }
 }
 
-function confirmAuthorize(reg) {
-  confirmTarget.value = reg
-  confirmAction.value = "authorize"
+async function loadDbInfo() {
+  dbLoading.value = true
+  dbInfo.value = []
+  dbLoaded.value = false
+  try {
+    const res = await axios.get(`${props.apiUrl}/registrations`)
+    console.log(res.data);
+    
+    const all = res.data.filter(r => r.address !== adminAddress.value)
+    dbInfo.value = all
+  } catch {
+    dbInfo.value = []
+  } finally {
+    dbLoaded.value = true
+    dbLoading.value = false
+  }
 }
 
-function confirmUnauthorize(reg) {
-  confirmTarget.value = reg
-  confirmAction.value = "unauthorize"
-}
-
-async function executeAction() {
-  if (!confirmTarget.value || !confirmAction.value) return
-  if (!props.signer || !props.factoryAddress) return
-
-  acting.value = true
-  actingAddress.value = confirmTarget.value.address
-  actionMsg.value = null
+async function adminAction(reg, action) {
+  error.value = null
+  success.value = null
 
   try {
     const nonceRes = await axios.get(`${props.apiUrl}/admin/nonce`)
-    const nonce = nonceRes.data.nonce
-
     const signature = await signAdminAction(
-      props.signer,
-      props.factoryAddress,
-      nonce,
-      confirmTarget.value.address,
-      confirmAction.value
+      props.signer, props.factoryAddress, nonceRes.data.nonce,
+      reg.address, action,
     )
 
-    if (confirmAction.value === "authorize") {
-      await axios.post(`${props.apiUrl}/authorize/${confirmTarget.value.address}`, { signature })
-      actionMsg.value = "Creador autorizado correctamente"
+    if (action === "authorize") {
+      await axios.post(`${props.apiUrl}/authorize/${reg.address}`, { signature })
+      success.value = "Creador autorizado correctamente"
     } else {
-      await axios.post(`${props.apiUrl}/unauthorize/${confirmTarget.value.address}`, { signature })
-      actionMsg.value = "Creador desautorizado correctamente"
+      await axios.post(`${props.apiUrl}/unauthorize/${reg.address}`, { signature })
+      success.value = "Creador desautorizado correctamente"
     }
-    actionMsgType.value = "success"
-    confirmTarget.value = null
-    await loadAdminInfo()
-    await loadRegistrations()
+
+    await loadOnchainCreators()
   } catch (err) {
     if (err.code === "ACTION_REJECTED" || err.code === 4001) {
-      actionMsg.value = "Firma rechazada en MetaMask"
+      error.value = "Firma rechazada en MetaMask"
     } else if (err.response) {
-      actionMsg.value = err.response.data.message || "Error en la API"
+      error.value = err.response.data.message || "Error en la API"
     } else {
-      actionMsg.value = err.message || "Error inesperado"
+      error.value = err.message || "Error inesperado"
     }
-    actionMsgType.value = "error"
-  } finally {
-    acting.value = false
-    actingAddress.value = null
   }
 }
+
+function authorizeCreator(reg) { return adminAction(reg, "authorize") }
+function unauthorizeCreator(reg) { return adminAction(reg, "unauthorize") }
 </script>
