@@ -95,6 +95,7 @@ app.post(
   validateBytesLengthDescription,
   cfpController.create,
 );
+app.get("/calls", cfpController.callsGetAll);
 app.get("/calls/:call_id", cfpController.callId);
 app.post(
   "/verify-proof",

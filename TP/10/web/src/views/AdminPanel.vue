@@ -137,7 +137,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from "vue"
+import { ref, watch } from "vue"
 import axios from "axios"
 import { ethers } from "ethers"
 import { signAdminAction } from "../utils/signatures.js"
@@ -154,7 +154,8 @@ const dbInfo = ref([])
 const dbLoading = ref(false)
 const dbLoaded = ref(false)
 
-onMounted(async () => {
+watch([() => props.factoryAddress, () => props.factoryABI], async () => {
+  if (!props.factoryAddress || !props.factoryABI) return
   try {
     const addrRes = await axios.get(`${props.apiUrl}/admin/address`)
     adminAddress.value = addrRes.data.address
@@ -162,7 +163,7 @@ onMounted(async () => {
     error.value = "Error al cargar información del administrador"
   }
   await loadOnchainCreators()
-})
+}, { immediate: true })
 
 async function loadOnchainCreators() {
   if (!props.factoryABI || !props.factoryAddress) return

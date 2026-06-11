@@ -53,7 +53,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from "vue"
+import { ref, watch } from "vue"
 import { useRouter } from "vue-router"
 import { ethers } from "ethers"
 import axios from "axios"
@@ -68,20 +68,17 @@ const step = ref("idle")
 const apiError = ref(null)
 const existingStatus = ref(null)
 
-async function checkExisting() {
+watch(() => props.account, async () => {
+  existingStatus.value = null
   if (!props.account) return
   try {
     const res = await axios.get(`${props.apiUrl}/registrations/${props.account}`)
-    if (res.data.status == "authorized") {
+    if (res.data.status) {
       existingStatus.value = res.data.status
     }
   } catch (_) {
   }
-}
-
-onMounted(async () => {
-  await checkExisting()
-})
+}, { immediate: true })
 
 async function handleRegister() {
   if (!props.account || !props.signer || !props.factoryABI || !props.factoryAddress || props.role === "admin") return

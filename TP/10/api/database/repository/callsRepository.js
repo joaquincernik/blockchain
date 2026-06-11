@@ -35,6 +35,28 @@ export async function updateCallsStatusDb(db, callId) {
   await db.run(sql, [callId]);
 }
 
+export async function syncCallsDb(db, callId, title, description) {
+  const existing = await getCallsDb(db, callId);
+  if (existing) {
+    if (existing.title) {
+      throw new Error("ALREADY_CREATED");
+    }
+    await db.run(
+      `UPDATE calls SET title = ?, description = ? WHERE callId = ?`,
+      [title, description, callId],
+    );
+  } else {
+    await db.run(
+      `INSERT INTO calls (callId, title, description, status) VALUES (?, ?, ?, 'pending')`,
+      [callId, title, description],
+    );
+  }
+}
+
+export async function getAllCallsDb(db) {
+  return await db.all(`SELECT * FROM calls ORDER BY status DESC`);
+}
+
 export async function getCallsDb(db, callId) {
   const sql = `SELECT * FROM calls WHERE callId = ?`;
   const call = await db.get(sql, [callId]);

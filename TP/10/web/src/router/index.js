@@ -4,6 +4,8 @@ import CreatorsPage from "../views/CreatorsPage.vue";
 import CallsPage from "../views/CallsPage.vue";
 import RegisterPage from "../views/RegisterPage.vue";
 import CreatorDashboard from "../views/CreatorDashboard.vue";
+import EditProfile from "../views/EditProfile.vue";
+import CreateCall from "../views/CreateCall.vue";
 import AdminPanel from "../views/AdminPanel.vue";
 
 const routes = [
@@ -12,6 +14,8 @@ const routes = [
   { path: "/calls", name: "Calls", component: CallsPage },
   { path: "/register", name: "Register", component: RegisterPage },
   { path: "/dashboard", name: "Dashboard", component: CreatorDashboard },
+  { path: "/dashboard/edit-profile", name: "EditProfile", component: EditProfile },
+  { path: "/dashboard/create-call", name: "CreateCall", component: CreateCall },
   { path: "/admin", name: "Admin", component: AdminPanel },
 ];
 

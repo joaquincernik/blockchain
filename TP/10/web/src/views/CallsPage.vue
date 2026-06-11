@@ -1,6 +1,138 @@
 <template>
   <div>
     <h1 class="text-2xl font-bold text-gray-900 mb-6">Llamados</h1>
-    <p class="text-gray-600">Listado de llamados abiertos.</p>
+
+    <div v-if="loading" class="text-gray-500">Cargando llamados…</div>
+
+    <div v-else-if="error" class="px-4 py-3 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg">
+      {{ error }}
+    </div>
+
+    <div v-else-if="Object.keys(openByCreator).length === 0 && Object.keys(closedByCreator).length === 0"
+      class="text-gray-500 text-sm">
+      No hay llamados disponibles.
+    </div>
+
+    <template v-else>
+      <section v-if="Object.keys(openByCreator).length > 0" class="mb-10">
+        <h2 class="text-lg font-semibold text-gray-900 mb-4">Llamados Abiertos</h2>
+
+        <div v-for="(calls, creator) in openByCreator" :key="creator" class="mb-6">
+          <h3 class="text-sm font-mono text-gray-500 mb-2">
+            Creador: <span class="text-gray-700">{{ shortAddress(creator) }}</span>
+          </h3>
+
+          <div class="space-y-3">
+            <div v-for="c in calls" :key="c.callId"
+              class="bg-white border border-gray-200 rounded-lg p-4 hover:border-green-300 transition-colors">
+              <div class="flex items-start justify-between gap-4">
+                <div class="min-w-0 flex-1">
+                  <h4 class="text-sm font-semibold text-gray-900 truncate">{{ c.title }}</h4>
+                  <p v-if="c.description" class="text-xs text-gray-500 mt-1 line-clamp-2">{{ c.description }}</p>
+                  <p class="text-xs text-gray-300 mt-1 line-clamp-2">{{ c.callId }}</p>
+                </div>
+                <div class="text-xs text-gray-400 whitespace-nowrap shrink-0">
+                  Cierra: {{ c.closingTimeFormatted }}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section v-if="Object.keys(closedByCreator).length > 0">
+        <h2 class="text-lg font-semibold text-gray-900 mb-4">Llamados Cerrados</h2>
+
+        <div v-for="(calls, creator) in closedByCreator" :key="creator" class="mb-6">
+          <h3 class="text-sm font-mono text-gray-500 mb-2">
+            Creador: <span class="text-gray-700">{{ shortAddress(creator) }}</span>
+          </h3>
+
+          <div class="space-y-3">
+            <div v-for="c in calls" :key="c.callId"
+              class="bg-white border border-gray-200 rounded-lg p-4 opacity-70 hover:opacity-100 transition-opacity">
+              <div class="flex items-start justify-between gap-4">
+                <div class="min-w-0 flex-1">
+                  <h4 class="text-sm font-semibold text-gray-700 truncate">{{ c.title }}</h4>
+                  <p v-if="c.description" class="text-xs text-gray-400 mt-1 line-clamp-2">{{ c.description }}</p>
+                </div>
+                <div class="text-xs text-gray-400 whitespace-nowrap shrink-0">
+                  Cerró: {{ c.closingTimeFormatted }}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </template>
   </div>
 </template>
+
+<script setup>
+import { ref, computed, onMounted } from "vue"
+import axios from "axios"
+
+const props = defineProps(["apiUrl"])
+
+const loading = ref(true)
+const error = ref(null)
+const calls = ref([])
+
+const openByCreator = computed(() => {
+  const groups = {}
+  for (const c of calls.value) {
+    if (!c.creator) continue
+    if (c._open) {
+      if (!groups[c.creator]) groups[c.creator] = []
+      groups[c.creator].push(c)
+    }
+  }
+  return groups
+})
+
+const closedByCreator = computed(() => {
+  const groups = {}
+  for (const c of calls.value) {
+    if (!c.creator) continue
+    if (!c._open) {
+      if (!groups[c.creator]) groups[c.creator] = []
+      groups[c.creator].push(c)
+    }
+  }
+  return groups
+})
+
+function shortAddress(addr) {
+  return addr.slice(0, 6) + "…" + addr.slice(-4)
+}
+
+function formatDate(isoString) {
+  if (!isoString) return null
+  const d = new Date(isoString)
+  return d.toLocaleDateString("es-AR", {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  })
+}
+
+onMounted(async () => {
+  try {
+    const res = await axios.get(`${props.apiUrl}/calls`)
+    const now = new Date()
+    calls.value = (res.data || [])
+      .filter(c => c.creator && c.creator !== "0x0000000000000000000000000000000000000000")
+      .map(c => ({
+        ...c,
+        closingTimeFormatted: formatDate(c.closingTime),
+        _open: c.closingTime ? new Date(c.closingTime) > now : false,
+      }))
+  } catch (err) {
+    error.value = "Error al cargar los llamados"
+  } finally {
+    loading.value = false
+  }
+})
+</script>
