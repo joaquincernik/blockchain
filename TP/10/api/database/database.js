@@ -58,6 +58,21 @@ async function configurarTablas(db) {
     );
   `);
   await db.exec(`
+    CREATE TABLE IF NOT EXISTS registrations_temporal (
+      address TEXT PRIMARY KEY,
+      name TEXT NOT NULL
+    );
+  `);
+  await db.exec(`
+    CREATE TABLE IF NOT EXISTS calls_temporal (
+      callId TEXT PRIMARY KEY,
+      creator TEXT NOT NULL,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL,
+      closingTimestamp INTEGER NOT NULL
+    );
+  `);
+  await db.exec(`
     CREATE TABLE IF NOT EXISTS proposals (
       proposalId TEXT PRIMARY KEY,
       callId TEXT NOT NULL,

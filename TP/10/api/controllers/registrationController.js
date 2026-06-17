@@ -43,6 +43,7 @@ const abiPath = path.join(__dirname, FACTORY_ABI_ADDRESS);
 const artifactRaw = fs.readFileSync(abiPath, "utf8");
 const artifactJson = JSON.parse(artifactRaw);
 const factoryABI = artifactJson.abi;
+
 export async function register(req, res) {
   const { address, signature } = req.body;
   let name = req.body.name;
@@ -63,6 +64,7 @@ export async function register(req, res) {
     addressLower,
   );
 
+  //aca ya sabemos que hizo el registro mediante la api antes
   if (usuarioExistente?.name != null) {
     return res.status(ERROR_REGISTRY["ALREADY_IN_SYSTEM"].status).json({
       id: "ALREADY_IN_SYSTEM",
@@ -71,7 +73,7 @@ export async function register(req, res) {
     });
   }
 
-  const nonce = (usuarioExistente?.name != null) ? usuarioExistente.nonce : 0;
+  const nonce = usuarioExistente.nonce ?? 0;
   //armado de la 712
   const message = {
     operation: "register",
@@ -80,6 +82,7 @@ export async function register(req, res) {
     name,
   };
 
+  //armado de la firma
   let msgSignerAddress;
   try {
     msgSignerAddress = ethers.verifyTypedData(
@@ -89,29 +92,93 @@ export async function register(req, res) {
       signature,
     ); //aca descubro quien firmo ese message
   } catch (e) {
-    //console.error(e);
+    console.error(e);
     return res.status(ERROR_REGISTRY["INVALID_SIGNATURE"].status).json({
       id: "INVALID_SIGNATURE",
       message: ERROR_REGISTRY["INVALID_SIGNATURE"].message,
     });
   }
+
   try {
+    //hasta aca dejamos su nombre en la bd con estaado pending
     if (usuarioExistente) {
-      await registrationsRepository.syncNameRegistrationsDb(db, name, addressLower)
+      await registrationsRepository.syncNameRegistrationsDb(
+        db,
+        name,
+        addressLower,
+      );
     } else {
-      await registrationsRepository.insertRegistrationsDb(db, addressLower, "registered", name)
+      await registrationsRepository.insertRegistrationsDb(
+        db,
+        addressLower,
+        "pending",
+        name,
+      );
     }
 
-    res.status(200).json({
-      id: "OK",
-      message: "OK",
-      status: "registered",
-    });
+    // Limpiar registro temporal si existe
+    await registrationsRepository.deleteTemporalDb(db, addressLower);
+
+    //primero hay que asegurarnos de que en la blockchain ya este registrado
+    if (await factoryContract.isRegistered(addressLower)) {
+      //recien ahora actualizamos el estado
+      await registrationsRepository.updateRegistrationsStatusDb(
+        db,
+        addressLower,
+        "registered",
+      );
+      res.status(200).json({
+        id: "OK",
+        message: "OK",
+        status: "registered",
+      });
+    }
   } catch (error) {
     //// console.error(error);
 
     console.error(error);
     return res.status(500).json({
+      id: "INTERNAL_ERROR",
+      message: "Error interno",
+    });
+  }
+}
+
+export async function registerTemporal(req, res) {
+  const { address, name } = req.body;
+  const db = getDb();
+  const addressLower = address.toLowerCase();
+
+  try {
+    await registrationsRepository.insertTemporalDb(
+      db,
+      addressLower,
+      name.trim(),
+    );
+    res.status(200).json({ id: "OK" });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({
+      id: "INTERNAL_ERROR",
+      message: "Error interno",
+    });
+  }
+}
+
+export async function getTemporal(req, res) {
+  const address = req.params.address.toLowerCase();
+  const db = getDb();
+
+  try {
+    const record = await registrationsRepository.getTemporalDb(db, address);
+    if (record) {
+      res.status(200).json({ address: record.address, name: record.name });
+    } else {
+      res.status(200).json(null);
+    }
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({
       id: "INTERNAL_ERROR",
       message: "Error interno",
     });
@@ -278,85 +345,95 @@ export async function getAdminNonce(req, res) {
 
 export async function getPendingCreators(req, res) {
   try {
-    const pending = await factoryContract.getAllPending()
+    const pending = await factoryContract.getAllPending();
     return res.status(200).json({
       id: "OK",
-      creators: pending.map(addr => addr.toLowerCase()),
-    })
+      creators: pending.map((addr) => addr.toLowerCase()),
+    });
   } catch (error) {
-    console.error(error)
+    console.error(error);
     return res.status(500).json({
       id: "INTERNAL_ERROR",
       message: "Error interno",
-    })
+    });
   }
 }
 
 export async function adminCreators(req, res) {
   try {
-    const count = Number(await factoryContract.creatorsCount())
-    const authorizedAddrs = []
+    const count = Number(await factoryContract.creatorsCount());
+    const authorizedAddrs = [];
     for (let i = 0; i < count; i++) {
-      authorizedAddrs.push((await factoryContract.creatorsList(i)).toLowerCase())
+      authorizedAddrs.push(
+        (await factoryContract.creatorsList(i)).toLowerCase(),
+      );
     }
 
-    const pendingAddrs = (await factoryContract.getAllPending()).map(a => a.toLowerCase())
+    const pendingAddrs = (await factoryContract.getAllPending()).map((a) =>
+      a.toLowerCase(),
+    );
 
-    const db = getDb()
-    const dbRegistrations = await registrationsRepository.getAllRegistrationsDb(db)
-    const dbMap = {}
+    const db = getDb();
+    const dbRegistrations =
+      await registrationsRepository.getAllRegistrationsDb(db);
+    const dbMap = {};
     for (const r of dbRegistrations) {
-      dbMap[r.address.toLowerCase()] = { name: r.name, nonce: Number(r.nonce) }
+      dbMap[r.address.toLowerCase()] = { name: r.name, nonce: Number(r.nonce) };
     }
 
     const enrich = (addr) => ({
       address: addr,
       name: dbMap[addr]?.name || null,
       nonce: dbMap[addr]?.nonce ?? null,
-    })
+    });
 
     return res.status(200).json({
       authorized: authorizedAddrs.map(enrich),
       pending: pendingAddrs.map(enrich),
-    })
+    });
   } catch (error) {
-    console.error(error)
+    console.error(error);
     return res.status(500).json({
       id: "INTERNAL_ERROR",
       message: "Error interno",
-    })
+    });
   }
 }
 
 export async function creatorsGetAll(req, res) {
   try {
-    const count = Number(await factoryContract.creatorsCount())
-    const addrs = []
+    const count = Number(await factoryContract.creatorsCount());
+    const addrs = [];
     for (let i = 0; i < count; i++) {
-      addrs.push((await factoryContract.creatorsList(i)).toLowerCase())
+      addrs.push((await factoryContract.creatorsList(i)).toLowerCase());
     }
 
-    const db = getDb()
-    const dbRegistrations = await registrationsRepository.getAllRegistrationsDb(db)
-    const dbMap = {}
+    const db = getDb();
+    const dbRegistrations =
+      await registrationsRepository.getAllRegistrationsDb(db);
+    const dbMap = {};
     for (const r of dbRegistrations) {
-      dbMap[r.address.toLowerCase()] = { name: r.name, nonce: Number(r.nonce), status: r.status }
+      dbMap[r.address.toLowerCase()] = {
+        name: r.name,
+        nonce: Number(r.nonce),
+        status: r.status,
+      };
     }
 
-    const result = addrs.map(addr => ({
+    const result = addrs.map((addr) => ({
       address: addr,
       name: dbMap[addr]?.name || null,
       nonce: dbMap[addr]?.nonce ?? null,
       status: dbMap[addr]?.status || "authorized",
-    }))
+    }));
 
-    return res.status(200).json(result)
+    return res.status(200).json(result);
   } catch (error) {
-    console.error(error)
+    console.error(error);
     return res.status(500).json({
       id: "INTERNAL_ERROR",
       message: "Error interno",
-    })
+    });
   }
 }
 
@@ -507,7 +584,7 @@ export async function unauthorize(req, res) {
       db,
       CFP_ADMIN_ADDRESS,
     );
-    await registrationsRepository.syncNameRegistrationsDb(db,null,address)
+    await registrationsRepository.syncNameRegistrationsDb(db, null, address);
   } catch (error) {
     console.error(error);
     return res.status(500).json({

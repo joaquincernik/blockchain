@@ -59,6 +59,28 @@ export async function updateNameRegistrationsDb(db, name, address) {
     `;
   await db.run(sql, [name, address]);
 }
+export async function insertTemporalDb(db, address, name) {
+  const sql = `
+    INSERT OR REPLACE INTO registrations_temporal (address, name)
+    VALUES (?, ?)
+  `;
+  await db.run(sql, [address, name]);
+}
+
+export async function getTemporalDb(db, address) {
+  return await db.get(
+    `SELECT * FROM registrations_temporal WHERE address = ?`,
+    [address],
+  );
+}
+
+export async function deleteTemporalDb(db, address) {
+  await db.run(
+    `DELETE FROM registrations_temporal WHERE address = ?`,
+    [address],
+  );
+}
+
 export async function syncNameRegistrationsDb(db, name, address) {
   const sql = `UPDATE registrations 
       SET name = ?

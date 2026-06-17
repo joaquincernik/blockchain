@@ -62,12 +62,12 @@
               </tr>
             </thead>
             <tbody class="divide-y divide-gray-100">
-              <tr v-for="c in createdCalls" :key="c.callId" class="hover:bg-gray-50">
-                <td class="px-4 py-3 text-gray-700 max-w-[200px] truncate font-medium">{{ c.title || '—' }}</td>
+              <tr v-for="c in createdCalls" :key="c.callId" :class="['hover:bg-gray-50', { 'opacity-40 cursor-not-allowed': !c.title }]">
+                <td class="px-4 py-3 text-gray-700 max-w-[200px] truncate font-medium">{{ c.title || 'Llamado sin completar' }}</td>
                 <td class="px-4 py-3 text-gray-500 max-w-[250px] truncate">{{ c.description || '—' }}</td>
                 <td class="px-4 py-3 text-gray-500 text-xs whitespace-nowrap">{{ c.closingTime || '—' }}</td>
                 <td class="px-4 py-3">
-                  <span v-if="c.status === 'created'"
+                  <span v-if="c.status === 'created' && c.title"
                     class="inline-block px-2 py-0.5 text-xs font-medium rounded-full bg-green-100 text-green-700">
                     Creado
                   </span>

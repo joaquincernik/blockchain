@@ -19,6 +19,25 @@
       </RouterLink>
     </template>
 
+    <div v-else-if="!temporalCheckDone" class="px-4 py-3 bg-gray-50 border border-gray-200 text-gray-500 text-sm rounded-lg max-w-md">
+      Verificando estado del registro…
+    </div>
+
+    <div v-else-if="temporalName && !submitting" class="space-y-4 max-w-md">
+      <div class="px-4 py-3 bg-yellow-50 border border-yellow-200 text-yellow-800 text-sm rounded-lg">
+        Tenés un registro pendiente por completar.
+      </div>
+      <div>
+        <label class="block text-sm font-medium text-gray-700 mb-1">Nombre</label>
+        <input :value="temporalName" disabled
+          class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-gray-100" />
+      </div>
+      <button @click="handleContinue"
+        class="px-6 py-2 bg-red-600 text-white text-sm rounded-lg hover:bg-red-700 transition-colors">
+        Completar registro
+      </button>
+    </div>
+
     <form v-else-if="!submitting" @submit.prevent="handleRegister" class="max-w-md space-y-4">
       <div>
         <label class="block text-sm font-medium text-gray-700 mb-1">Nombre</label>
@@ -53,7 +72,7 @@
 </template>
 
 <script setup>
-import { ref } from "vue"
+import { ref, watch } from "vue"
 import { useRouter } from "vue-router"
 import { ethers } from "ethers"
 import axios from "axios"
@@ -76,6 +95,27 @@ const name = ref("")
 const submitting = ref(false)
 const step = ref("idle")
 const apiError = ref(null)
+const temporalName = ref(null)
+const temporalCheckDone = ref(false)
+
+watch(() => blockchain.account, async (newAccount) => {
+  temporalCheckDone.value = false
+  temporalName.value = null
+
+  if (!newAccount) {
+    temporalCheckDone.value = true
+    return
+  }
+
+  try {
+    const res = await axios.get(`${contract.apiUrl}/register-temporal/${newAccount}`)
+    temporalName.value = res.data?.name || null
+  } catch {
+    temporalName.value = null
+  } finally {
+    temporalCheckDone.value = true
+  }
+}, { immediate: true })
 
 async function handleRegister() {
   if (!blockchain.account || !blockchain.signer || !contract.factoryABI || !contract.factoryAddress || role === "admin") return
@@ -91,6 +131,14 @@ async function handleRegister() {
       blockchain.signer
     )
     await c.register()
+
+    try {
+      await axios.post(`${contract.apiUrl}/register-temporal`, {
+        address: blockchain.account,
+        name: name.value.trim(),
+      })
+      temporalName.value = name.value.trim()
+    } catch { /* empty */ }
 
     step.value = "sign"
     let n = await axios.get(`${contract.apiUrl}/registrations/${blockchain.account}`)
@@ -110,12 +158,59 @@ async function handleRegister() {
       name: name.value.trim(),
     })
 
+    temporalName.value = null
     await registration.fetch()
     router.push("/dashboard")
   } catch (err) {
     if (err.code === "ACTION_REJECTED" || err.code === 4001) {
       apiError.value = "Firma rechazada en MetaMask"
-      router.push("/dashboard")
+    } else if (err.reason) {
+      apiError.value = err.reason
+    } else if (err.response) {
+      apiError.value = err.response.data.message || "Error en la API"
+    } else {
+      apiError.value = err.message || "Error inesperado"
+      console.log(err)
+    }
+  } finally {
+    if (apiError.value) {
+      submitting.value = false
+      step.value = "idle"
+    }
+  }
+}
+
+async function handleContinue() {
+  if (!blockchain.account || !blockchain.signer || !contract.factoryABI || !contract.factoryAddress) return
+
+  apiError.value = null
+  submitting.value = true
+
+  try {
+    step.value = "sign"
+    let n = await axios.get(`${contract.apiUrl}/registrations/${blockchain.account}`)
+    let nonce = n.data.nonce ?? 0
+
+    const signature = await signRegisterRequest(
+      blockchain.signer,
+      contract.factoryAddress,
+      nonce,
+      temporalName.value,
+    )
+
+    step.value = "api"
+    await axios.post(`${contract.apiUrl}/register`, {
+      address: blockchain.account,
+      signature,
+      name: temporalName.value,
+    })
+
+    temporalName.value = null
+    await registration.fetch()
+    router.push("/dashboard")
+  } catch (err) {
+    if (err.code === "ACTION_REJECTED" || err.code === 4001) {
+      apiError.value = "Firma rechazada en MetaMask"
     } else if (err.reason) {
       apiError.value = err.reason
     } else if (err.response) {

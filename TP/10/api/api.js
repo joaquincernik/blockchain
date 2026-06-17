@@ -96,7 +96,22 @@ app.post(
   cfpController.create,
 );
 app.get("/calls", cfpController.callsGetAll);
+app.get(
+  "/my-calls/:address",
+  validateAddressParam,
+  cfpController.getMyCalls,
+);
 app.get("/calls/:call_id", cfpController.callId);
+app.post(
+  "/call-temporal",
+  validateHeader,
+  cfpController.saveCallTemporal,
+);
+app.get(
+  "/calls-temporal/:address",
+  validateAddressParam,
+  cfpController.getCallsTemporal,
+);
 app.post(
   "/verify-proof",
   validateHeader,
@@ -147,6 +162,18 @@ app.get("/admin/pending-creators", registrationController.getPendingCreators);
 app.get("/admin/creators", registrationController.adminCreators);
 app.get("/creators", registrationController.creatorsGetAll);
 app.post(
+  "/register-temporal",
+  validateHeader,
+  validateAddress,
+  validateBytesName,
+  registrationController.registerTemporal,
+);
+app.get(
+  "/register-temporal/:address",
+  validateAddressParam,
+  registrationController.getTemporal,
+);
+app.post(
   "/authorize/:address",
   validateHeader,
   validateAddressParam,
@@ -184,13 +211,16 @@ async function handle(evt, db) {
         db,
         addressRegistred,
       );
+      //para que no muestre sin el nombre, tengo que asegurarme que haya terminado el ultimo paso mediante la api.
+      //Por lo tanto lo dejo en estado pending hasta que complete los pasos
       if (!registrationDb) {
         await registrationsRepository.insertRegistrationsDb(
           db,
           addressRegistred,
-          "registered",
+          "pending",
         );
       } else {
+        //significa que la transaccion llego despues que la firma
         await registrationsRepository.updateRegistrationsStatusDb(
           db,
           addressRegistred,

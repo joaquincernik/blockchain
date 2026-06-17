@@ -2,22 +2,32 @@
   <div>
     <h1 class="text-2xl font-title font-bold text-gray-900 mb-6">Llamados</h1>
 
+    <div class="flex gap-4 mb-6 flex-wrap">
+      <input v-model="addressFilter" placeholder="Filtrar por dirección de creador"
+        class="w-full sm:w-80 px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-red-500 focus:border-red-500" />
+      <select v-model="statusFilter"
+        class="px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-red-500 focus:border-red-500">
+        <option value="all">Todos</option>
+        <option value="open">Abiertos</option>
+        <option value="closed">Cerrados</option>
+      </select>
+    </div>
+
     <div v-if="loading" class="text-gray-500">Cargando llamados…</div>
 
     <div v-else-if="error" class="px-4 py-3 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg">
       {{ error }}
     </div>
 
-    <div v-else-if="Object.keys(openByCreator).length === 0 && Object.keys(closedByCreator).length === 0"
-      class="text-gray-500 text-sm">
+    <div v-else-if="filtered.length === 0" class="text-gray-500 text-sm">
       No hay llamados disponibles.
     </div>
 
     <template v-else>
-      <section v-if="Object.keys(openByCreator).length > 0" class="mb-10">
+      <section v-if="Object.keys(openFiltered).length > 0" class="mb-10">
         <h2 class="text-lg font-title font-semibold text-gray-900 mb-4">Llamados Abiertos</h2>
 
-        <div v-for="(calls, creator) in openByCreator" :key="creator" class="mb-6">
+        <div v-for="(calls, creator) in openFiltered" :key="creator" class="mb-6">
           <h3 class="text-sm font-title font-mono text-gray-500 mb-2">
             Creador: <span class="text-gray-700">{{ shortAddress(creator) }}</span>
           </h3>
@@ -40,10 +50,10 @@
         </div>
       </section>
 
-      <section v-if="Object.keys(closedByCreator).length > 0">
+      <section v-if="Object.keys(closedFiltered).length > 0">
         <h2 class="text-lg font-title font-semibold text-gray-900 mb-4">Llamados Cerrados</h2>
 
-        <div v-for="(calls, creator) in closedByCreator" :key="creator" class="mb-6">
+        <div v-for="(calls, creator) in closedFiltered" :key="creator" class="mb-6">
           <h3 class="text-sm font-title font-mono text-gray-500 mb-2">
             Creador: <span class="text-gray-700">{{ shortAddress(creator) }}</span>
           </h3>
@@ -78,27 +88,37 @@ const { apiUrl } = useContractStore()
 const loading = ref(true)
 const error = ref(null)
 const calls = ref([])
+const addressFilter = ref("")
+const statusFilter = ref("all")
 
-const openByCreator = computed(() => {
-  const groups = {}
-  for (const c of calls.value) {
-    if (!c.creator) continue
-    if (c._open) {
-      if (!groups[c.creator]) groups[c.creator] = []
-      groups[c.creator].push(c)
+const filtered = computed(() => {
+  return calls.value.filter(c => {
+    if (!c.creator) return false
+    if (addressFilter.value) {
+      if (!c.creator.toLowerCase().includes(addressFilter.value.toLowerCase())) return false
     }
+    if (statusFilter.value === "open" && !c._open) return false
+    if (statusFilter.value === "closed" && c._open) return false
+    return true
+  })
+})
+
+const openFiltered = computed(() => {
+  const groups = {}
+  for (const c of filtered.value) {
+    if (!c.creator || !c._open) continue
+    if (!groups[c.creator]) groups[c.creator] = []
+    groups[c.creator].push(c)
   }
   return groups
 })
 
-const closedByCreator = computed(() => {
+const closedFiltered = computed(() => {
   const groups = {}
-  for (const c of calls.value) {
-    if (!c.creator) continue
-    if (!c._open) {
-      if (!groups[c.creator]) groups[c.creator] = []
-      groups[c.creator].push(c)
-    }
+  for (const c of filtered.value) {
+    if (!c.creator || c._open) continue
+    if (!groups[c.creator]) groups[c.creator] = []
+    groups[c.creator].push(c)
   }
   return groups
 })

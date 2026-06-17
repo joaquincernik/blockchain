@@ -62,3 +62,19 @@ export async function getCallsDb(db, callId) {
   const call = await db.get(sql, [callId]);
   return call;
 }
+
+export async function insertCallTemporalDb(db, callId, creator, title, description, closingTimestamp) {
+  const sql = `
+    INSERT OR REPLACE INTO calls_temporal (callId, creator, title, description, closingTimestamp)
+    VALUES (?, ?, ?, ?, ?)
+  `;
+  await db.run(sql, [callId, creator, title, description, closingTimestamp]);
+}
+
+export async function getCallsTemporalDb(db, creator) {
+  return await db.all(`SELECT * FROM calls_temporal WHERE creator = ?`, [creator]);
+}
+
+export async function deleteCallTemporalDb(db, callId) {
+  await db.run(`DELETE FROM calls_temporal WHERE callId = ?`, [callId]);
+}

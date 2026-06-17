@@ -101,6 +101,7 @@ export async function create(req, res) {
   try {
     const db = getDb();
     await callsRepository.syncCallsDb(db, callId, title, description);
+    await callsRepository.deleteCallTemporalDb(db, callId);
   } catch (error) {
     if (error.message === "ALREADY_CREATED") {
       return res.status(ERROR_REGISTRY["ALREADY_CREATED"].status).json({
@@ -377,43 +378,45 @@ export async function closingTime(req, res) {
 
 export async function callsGetAll(req, res) {
   try {
-    // 1. Leer de la blockchain: iterar creadores → sus llamados
-    const count = Number(await factoryContract.creatorsCount());
     const onchainCalls = [];
+    const seenCallIds = new Set();
+    const resolveCallOnChain = async (callId) => {
+      const callData = await factoryContract.calls(callId);
+      if (callData.creator === ethers.ZeroAddress) return;
+      let closingTime = null;
+      try {
+        const cfpContract = new ethers.Contract(callData.cfp, cfpABI, wallet);
+        const ct = await cfpContract.closingTime();
+        closingTime = new Date(Number(ct) * 1000).toISOString();
+      } catch { /* empty */ }
+      onchainCalls.push({ callId, creator: callData.creator, cfp: callData.cfp, closingTime });
+    };
 
+    // 1. Iterar creadores autorizados en la blockchain
+    const count = Number(await factoryContract.creatorsCount());
     for (let i = 0; i < count; i++) {
       const creator = await factoryContract.creatorsList(i);
       const callCount = Number(await factoryContract.createdByCount(creator));
-
       for (let j = 0; j < callCount; j++) {
         const callId = await factoryContract.createdBy(creator, j);
-        const callData = await factoryContract.calls(callId);
-
-        let closingTime = null;
-        try {
-          const cfpContract = new ethers.Contract(
-            callData.cfp,
-            cfpABI,
-            wallet,
-          );
-          const ct = await cfpContract.closingTime();
-          closingTime = new Date(Number(ct) * 1000).toISOString();
-        } catch {
-          closingTime = null;
-        }
-
-        onchainCalls.push({
-          callId,
-          creator,
-          cfp: callData.cfp,
-          closingTime,
-        });
+        seenCallIds.add(callId.toLowerCase());
+        await resolveCallOnChain(callId);
       }
     }
 
-    // 2. Enriquecer con datos de la DB (title, description)
+    // 2. Buscar en la BD llamados creados que no se encontraron en el paso 1
+    //    (ej. creadores desautorizados que aún tienen llamados on-chain)
     const db = getDb();
     const dbCalls = await callsRepository.getAllCallsDb(db);
+    for (const dbCall of dbCalls) {
+      if (dbCall.status !== "created") continue;
+      if (seenCallIds.has(dbCall.callId.toLowerCase())) continue;
+      try {
+        await resolveCallOnChain(dbCall.callId);
+      } catch { /* empty */ }
+    }
+
+    // 3. Enriquecer con datos de la DB (title, description)
     const dbMap = {};
     for (const c of dbCalls) {
       dbMap[c.callId] = c;
@@ -458,5 +461,114 @@ export async function contractOwner(req, res) {
       id: "INTERNAL_ERROR",
       message: "Error interno del servidor",
     });
+  }
+}
+
+export async function saveCallTemporal(req, res) {
+  const { callId, creator, title, description, closingTimestamp } = req.body;
+  const db = getDb();
+
+  try {
+    await callsRepository.insertCallTemporalDb(
+      db,
+      callId,
+      creator.toLowerCase(),
+      title.trim(),
+      description.trim(),
+      closingTimestamp,
+    );
+    res.status(200).json({ id: "OK" });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ id: "INTERNAL_ERROR", message: "Error interno" });
+  }
+}
+
+export async function getCallsTemporal(req, res) {
+  const address = req.params.address.toLowerCase();
+  const db = getDb();
+
+  try {
+    const records = await callsRepository.getCallsTemporalDb(db, address);
+    res.status(200).json(
+      records.map(r => ({
+        callId: r.callId,
+        creator: r.creator,
+        title: r.title,
+        description: r.description,
+        closingTimestamp: r.closingTimestamp,
+      })),
+    );
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ id: "INTERNAL_ERROR", message: "Error interno" });
+  }
+}
+
+export async function getMyCalls(req, res) {
+  const address = req.params.address.toLowerCase();
+  const onchainCalls = [];
+  const seenCallIds = new Set();
+
+  const resolveCallOnChain = async (callId) => {
+    const callData = await factoryContract.calls(callId);
+    if (callData.creator === ethers.ZeroAddress) return;
+    let closingTime = null;
+    try {
+      const cfpContract = new ethers.Contract(callData.cfp, cfpABI, wallet);
+      const ct = await cfpContract.closingTime();
+      closingTime = new Date(Number(ct) * 1000).toISOString();
+    } catch { /* empty */ }
+    onchainCalls.push({ callId, creator: callData.creator, cfp: callData.cfp, closingTime, status: "created" });
+  };
+
+  try {
+    // 1. Leer llamados on-chain de este creador
+    const callCount = Number(await factoryContract.createdByCount(address));
+    for (let i = 0; i < callCount; i++) {
+      const callId = await factoryContract.createdBy(address, i);
+      seenCallIds.add(callId.toLowerCase());
+      await resolveCallOnChain(callId);
+    }
+
+    // 2. Enriquecer con DB
+    const db = getDb();
+    const dbCalls = await callsRepository.getAllCallsDb(db);
+    const dbMap = {};
+    for (const c of dbCalls) {
+      dbMap[c.callId] = c;
+    }
+
+    // 3. Leer temporales (pendientes)
+    const temporalCalls = await callsRepository.getCallsTemporalDb(db, address);
+    const pendingCalls = temporalCalls
+      .filter(tc => !seenCallIds.has(tc.callId.toLowerCase()))
+      .map(tc => ({
+        callId: tc.callId,
+        title: tc.title,
+        description: tc.description,
+        status: "pending",
+        creator: address,
+        cfp: null,
+        closingTime: new Date(Number(tc.closingTimestamp) * 1000).toISOString(),
+      }));
+
+    const result = [
+      ...pendingCalls,
+      ...onchainCalls.map(c => ({
+        callId: c.callId,
+        title: dbMap[c.callId]?.title || null,
+        description: dbMap[c.callId]?.description || null,
+        status: c.status,
+        creator: c.creator,
+        cfp: c.cfp,
+        closingTime: c.closingTime,
+      })),
+    ];
+
+    res.status(200).json(result);
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ id: "INTERNAL_ERROR", message: "Error interno" });
   }
 }

@@ -48,21 +48,26 @@
                 <td class="px-4 py-3 font-mono text-gray-700 text-xs">{{ c.address }}</td>
                 <td class="px-4 py-3 text-gray-700">{{ c.name || '—' }}</td>
                 <td class="px-4 py-3 text-gray-700">{{ c.nonce ?? '—' }}</td>
-                <td class="px-4 py-3 flex gap-2">
-                  <button
-                    @click="handleAction(c.address, 'authorize')"
-                    :disabled="loading"
-                    class="px-3 py-1 bg-green-600 text-white text-xs rounded hover:bg-green-700 disabled:opacity-50 transition-colors"
-                  >
-                    {{ loading ? '…' : 'Autorizar' }}
-                  </button>
-                  <button
-                    @click="handleAction(c.address, 'unauthorize')"
-                    :disabled="loading"
-                    class="px-3 py-1 bg-red-600 text-white text-xs rounded hover:bg-red-700 disabled:opacity-50 transition-colors"
-                  >
-                    {{ loading ? '…' : 'Desautorizar' }}
-                  </button>
+                <td class="px-4 py-3">
+                  <template v-if="!c.name">
+                    <span class="text-xs text-gray-400 italic">Pendiente — falta firma EIP-712 del creador</span>
+                  </template>
+                  <div v-else class="flex gap-2">
+                    <button
+                      @click="handleAction(c.address, 'authorize')"
+                      :disabled="loading"
+                      class="px-3 py-1 bg-green-600 text-white text-xs rounded hover:bg-green-700 disabled:opacity-50 transition-colors"
+                    >
+                      {{ loading ? '…' : 'Autorizar' }}
+                    </button>
+                    <button
+                      @click="handleAction(c.address, 'unauthorize')"
+                      :disabled="loading"
+                      class="px-3 py-1 bg-red-600 text-white text-xs rounded hover:bg-red-700 disabled:opacity-50 transition-colors"
+                    >
+                      {{ loading ? '…' : 'Desautorizar' }}
+                    </button>
+                  </div>
                 </td>
               </tr>
             </tbody>
