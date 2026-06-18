@@ -7,6 +7,8 @@ import CreatorDashboard from "../views/CreatorDashboard.vue";
 import EditProfile from "../views/EditProfile.vue";
 import CreateCall from "../views/CreateCall.vue";
 import AdminPanel from "../views/AdminPanel.vue";
+import SubmitProposal from "../views/SubmitProposal.vue";
+import VerifyProposal from "../views/VerifyProposal.vue";
 
 const routes = [
   { path: "/", name: "Home", component: HomePage },
@@ -17,6 +19,8 @@ const routes = [
   { path: "/dashboard/edit-profile", name: "EditProfile", component: EditProfile },
   { path: "/dashboard/create-call", name: "CreateCall", component: CreateCall },
   { path: "/admin", name: "Admin", component: AdminPanel },
+  { path: "/submit-proposal/:callId", name: "SubmitProposal", component: SubmitProposal },
+  { path: "/verify", name: "Verify", component: VerifyProposal },
 ];
 
 const router = createRouter({

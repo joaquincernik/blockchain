@@ -181,6 +181,7 @@ contract CFPFactory {
         );
         cfpMapping[callId].cfp.registerProposalFor(proposal, msg.sender);
     }
+    
 
     /** Permite que una cuenta se registre para poder crear llamados.
      *  El registro queda en estado pendiente hasta que el dueño de la factoría lo autorice.

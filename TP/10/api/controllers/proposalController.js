@@ -56,13 +56,7 @@ export async function registerProposal(req, res) {
 
   try {
     const tx = await factoryContract.registerProposal(callId, proposal);
-    // await tx.wait();
-
-    const coreKeys = [callIdLower, titleHash, descriptionHash]; //el test solo espera las proofs de esto
-    const storedProof = {};
-    for (const key of coreKeys) {
-      storedProof[key] = proofObject[key];
-    }
+    const receipt = await tx.wait();
 
     await proposalRepository.insertProposalsDb(
       db,
@@ -70,13 +64,15 @@ export async function registerProposal(req, res) {
       callId,
       title,
       description,
-      storedProof,
+      proofObject,
     );
     res.status(201).json({
       id: "OK",
       message: "OK",
       proposalId: proposal,
       proof: proofObject,
+      txHash: tx.hash,
+      blockNumber: receipt?.blockNumber ?? null,
     });
   } catch (error) {
     if (

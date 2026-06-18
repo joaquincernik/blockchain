@@ -128,12 +128,8 @@ contract CFP {
     function registerProposalFor(
         bytes32 proposal,
         address sender
-    )
-        public
-        beforeClosingTime
-        proposalNotRegistered(proposal)
-        onlyCreator(msg.sender)
-    {
+    ) public beforeClosingTime proposalNotRegistered(proposal) {
+        //le saque el modifier de que solo el creador podia hacer esto ya que este metodo va a ser usado por la api para crear propuestas para otros
         proposalsMapping[proposal] = ProposalData(
             sender,
             block.number,

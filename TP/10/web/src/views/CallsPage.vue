@@ -33,7 +33,7 @@
           </h3>
 
           <div class="space-y-3">
-            <div v-for="c in calls" :key="c.callId"
+              <div v-for="c in calls" :key="c.callId"
               class="bg-white border border-gray-200 rounded-lg p-4 hover:border-green-300 transition-colors">
               <div class="flex items-start justify-between gap-4">
                 <div class="min-w-0 flex-1">
@@ -41,8 +41,14 @@
                   <p v-if="c.description" class="text-xs text-gray-500 mt-1 line-clamp-2">{{ c.description }}</p>
                   <p class="text-xs text-gray-300 mt-1 line-clamp-2">{{ c.callId }}</p>
                 </div>
-                <div class="text-xs text-gray-400 whitespace-nowrap shrink-0">
-                  Cierra: {{ c.closingTimeFormatted }}
+                <div class="flex items-center gap-3 shrink-0">
+                  <RouterLink :to="`/submit-proposal/${c.callId}`"
+                    class="text-xs text-red-600 hover:text-red-700 underline whitespace-nowrap">
+                    Presentar propuesta
+                  </RouterLink>
+                  <div class="text-xs text-gray-400 whitespace-nowrap">
+                    Cierra: {{ c.closingTimeFormatted }}
+                  </div>
                 </div>
               </div>
             </div>
@@ -80,6 +86,7 @@
 
 <script setup>
 import { ref, computed, onMounted } from "vue"
+import { RouterLink } from "vue-router"
 import axios from "axios"
 import { useContractStore } from "../stores/contract"
 

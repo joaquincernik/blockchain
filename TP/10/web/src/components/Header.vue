@@ -15,6 +15,9 @@
                     <RouterLink to="/calls" class="text-gray-600 hover:text-red-600 transition-colors">
                         Llamados
                     </RouterLink>
+                    <RouterLink to="/verify" class="text-gray-600 hover:text-red-600 transition-colors">
+                        Verificar recibo
+                    </RouterLink>
                     <RouterLink v-if="blockchain.account && role !== 'admin' && !registration.isRegistered" to="/register" class="text-gray-600 hover:text-red-600 transition-colors">
                         Registrarse
                     </RouterLink>
