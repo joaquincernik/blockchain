@@ -9,8 +9,20 @@ contract CFP {
         uint256 blockNumber
     );
 
+    event DeliveryRegistered(
+        bytes32 indexed proposal,
+        address sender,
+        uint256 blockNumber
+    );
+
     // Estructura que representa una propuesta
     struct ProposalData {
+        address sender;
+        uint256 blockNumber;
+        uint256 timestamp;
+    }
+
+    struct DeliveryData {
         address sender;
         uint256 blockNumber;
         uint256 timestamp;
@@ -19,6 +31,9 @@ contract CFP {
     //variables de estado
     mapping(bytes32 => ProposalData) public proposalsMapping;
     bytes32[] public proposalsList;
+
+    mapping(bytes32 => DeliveryData) public deliveryMapping;
+    bytes32[] public deliverablesList;
 
     uint256 closingTime_;
     bytes32 callId_;
@@ -55,6 +70,11 @@ contract CFP {
 
     modifier beforeClosingTime() {
         require(closingTime_ > block.timestamp, "Convocatoria cerrada");
+        _;
+    }
+
+    modifier afterClosingTime() {
+        require(closingTime_ <= block.timestamp, unicode"Convocatoria aún abierta");
         _;
     }
 
@@ -144,5 +164,37 @@ contract CFP {
      */
     function proposalTimestamp(bytes32 proposal) public view returns (uint256) {
         return proposalsMapping[proposal].timestamp;
+    }
+
+    function deliveryCount() public view returns (uint256) {
+        return deliverablesList.length;
+    }
+
+    function deliveries(uint index) public view returns (bytes32) {
+        return deliverablesList[index];
+    }
+
+    function deliveryData(bytes32 proposal) public view returns (DeliveryData memory) {
+        return deliveryMapping[proposal];
+    }
+
+    function registerDelivery(
+        bytes32 proposal
+    ) public afterClosingTime {
+        require(
+            proposalsMapping[proposal].timestamp > 0,
+            "Propuesta no registrada"
+        );
+        require(
+            deliveryMapping[proposal].timestamp == 0,
+            "Entrega ya registrada"
+        );
+        deliveryMapping[proposal] = DeliveryData(
+            msg.sender,
+            block.number,
+            block.timestamp
+        );
+        deliverablesList.push(proposal);
+        emit DeliveryRegistered(proposal, msg.sender, block.number);
     }
 }

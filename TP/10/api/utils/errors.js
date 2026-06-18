@@ -34,6 +34,11 @@ export const ERROR_REGISTRY = {
   CALLID_NOT_FOUND: { status: 404, message: "El llamado no existe" },
   NOT_REGISTERED: { status: 404, message: "La dirección no está registrada" },
   PROPOSAL_NOT_FOUND: { status: 404, message: "La propuesta no existe" },
+  CALL_OPEN: { status: 400, message: "El llamado aún no cerró" },
+  DELIVERY_ALREADY_EXISTS: { status: 400, message: "La entrega ya fue registrada" },
+  DELIVERY_INTEGRITY_FAILED: { status: 400, message: "Los archivos no coinciden con el recibo" },
+  FILE_TOO_LARGE: { status: 400, message: "Archivo demasiado grande" },
+  DELIVERY_NOT_FOUND: { status: 404, message: "Entrega no encontrada" },
 
   // Error Interno (500)
   INTERNAL_ERROR: { status: 500, message: "Error interno" },

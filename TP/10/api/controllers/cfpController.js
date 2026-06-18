@@ -1,13 +1,36 @@
 import path from "path";
 import fs from "fs";
+import { mkdir } from "fs/promises";
 import { fileURLToPath } from "url";
 import { ethers } from "ethers";
+import multer from "multer";
 import { getDb } from "../database/database.js";
 import * as callsRepository from "../database/repository/callsRepository.js";
 import * as proposalRepository from "../database/repository/proposalRepository.js";
+import * as deliveryRepository from "../database/repository/deliveryRepository.js";
 import { ERROR_REGISTRY } from "../utils/errors.js";
 import { domain, factoryContract, wallet } from "../api.js";
 import { verifyMerkleProofManual } from "../utils/merkel.js";
+
+const UPLOADS_DIR = path.resolve("uploads");
+
+const storage = multer.diskStorage({
+  destination: async (req, file, cb) => {
+    const callId = req.params.callId;
+    const proposalId = req.body.proposalId;
+    const dir = path.join(UPLOADS_DIR, callId, proposalId);
+    await mkdir(dir, { recursive: true });
+    cb(null, dir);
+  },
+  filename: (req, file, cb) => {
+    cb(null, file.originalname);
+  },
+});
+
+export const upload = multer({
+  storage,
+  limits: { fileSize: 50 * 1024 * 1024 }, // 50MB total
+});
 const CREATE_PREFIX = "createPOST";
 
 const CFP_FACTORY_ADDRESS = process.env.CFP_FACTORY_ADDRESS;
@@ -567,6 +590,253 @@ export async function getMyCalls(req, res) {
     ];
 
     res.status(200).json(result);
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ id: "INTERNAL_ERROR", message: "Error interno" });
+  }
+}
+
+export async function deliverPostClose(req, res) {
+  const { callId } = req.params;
+  const receiptJson = req.body.receipt;
+  const uploadedFiles = req.files;
+
+  if (!receiptJson) {
+    return res.status(ERROR_REGISTRY["MISSING_FIELD"].status).json({
+      id: "MISSING_FIELD",
+      message: "Campo requerido ausente: receipt",
+    });
+  }
+
+  let receipt;
+  try {
+    receipt = JSON.parse(receiptJson);
+  } catch {
+    return res.status(400).json({ id: "INVALID_PROPOSAL", message: "Recibo JSON inválido" });
+  }
+
+  if (!receipt.proposalId || !receipt.callId || !receipt.proof || !receipt.data) {
+    return res.status(400).json({ id: "INVALID_PROPOSAL", message: "Recibo incompleto" });
+  }
+
+  try {
+    const callData = await factoryContract.calls(callId);
+    if (callData.creator === ethers.ZeroAddress) {
+      return res.status(ERROR_REGISTRY["CALLID_NOT_FOUND"].status).json({
+        id: "CALLID_NOT_FOUND",
+        message: ERROR_REGISTRY["CALLID_NOT_FOUND"].message,
+      });
+    }
+
+    const cfpContract = new ethers.Contract(callData.cfp, cfpABI, wallet);
+    const closingTime = await cfpContract.closingTime();
+    const now = BigInt(Math.floor(Date.now() / 1000));
+    if (closingTime > now) {
+      return res.status(ERROR_REGISTRY["CALL_OPEN"].status).json({
+        id: "CALL_OPEN",
+        message: ERROR_REGISTRY["CALL_OPEN"].message,
+      });
+    }
+
+    const existing = await cfpContract.deliveryData(receipt.proposalId);
+    if (existing.timestamp > 0) {
+      return res.status(ERROR_REGISTRY["DELIVERY_ALREADY_EXISTS"].status).json({
+        id: "DELIVERY_ALREADY_EXISTS",
+        message: ERROR_REGISTRY["DELIVERY_ALREADY_EXISTS"].message,
+      });
+    }
+
+    const proof = receipt.proof;
+    const proposalId = receipt.proposalId;
+
+    // Verify title
+    if (receipt.data.title) {
+      const titleHash = ethers.keccak256(ethers.toUtf8Bytes(receipt.data.title));
+      const titleProof = proof[titleHash.toLowerCase()];
+      if (!titleProof || !verifyMerkleProofManual(titleProof, proposalId, titleHash)) {
+        return res.status(ERROR_REGISTRY["DELIVERY_INTEGRITY_FAILED"].status).json({
+          id: "DELIVERY_INTEGRITY_FAILED",
+          message: "El título no coincide con el recibo",
+        });
+      }
+    }
+
+    // Verify description
+    if (receipt.data.description) {
+      const descHash = ethers.keccak256(ethers.toUtf8Bytes(receipt.data.description));
+      const descProof = proof[descHash.toLowerCase()];
+      if (!descProof || !verifyMerkleProofManual(descProof, proposalId, descHash)) {
+        return res.status(ERROR_REGISTRY["DELIVERY_INTEGRITY_FAILED"].status).json({
+          id: "DELIVERY_INTEGRITY_FAILED",
+          message: "La descripción no coincide con el recibo",
+        });
+      }
+    }
+
+    // Verify uploaded files against receipt
+    const db = getDb();
+    const uploadedHashMap = {};
+    for (const file of uploadedFiles || []) {
+      const fileBuffer = fs.readFileSync(file.path);
+      const fileHash = ethers.keccak256(fileBuffer);
+      uploadedHashMap[file.originalname] = fileHash;
+
+      // Check that this file hash exists in the receipt data
+      const receiptFile = (receipt.data.files || []).find(f => f.name === file.originalname);
+      if (!receiptFile) {
+        return res.status(ERROR_REGISTRY["DELIVERY_INTEGRITY_FAILED"].status).json({
+          id: "DELIVERY_INTEGRITY_FAILED",
+          message: `Archivo "${file.originalname}" no está en el recibo`,
+        });
+      }
+
+      if (receiptFile.hash.toLowerCase() !== fileHash.toLowerCase()) {
+        // Clean up uploaded file
+        fs.unlinkSync(file.path);
+        return res.status(ERROR_REGISTRY["DELIVERY_INTEGRITY_FAILED"].status).json({
+          id: "DELIVERY_INTEGRITY_FAILED",
+          message: `El hash del archivo "${file.originalname}" no coincide con el recibo`,
+        });
+      }
+
+      // Verify Merkle proof for this file
+      const fileProof = proof[fileHash.toLowerCase()];
+      if (!fileProof || !verifyMerkleProofManual(fileProof, proposalId, fileHash)) {
+        fs.unlinkSync(file.path);
+        return res.status(ERROR_REGISTRY["DELIVERY_INTEGRITY_FAILED"].status).json({
+          id: "DELIVERY_INTEGRITY_FAILED",
+          message: `La prueba de Merkle del archivo "${file.originalname}" no es válida`,
+        });
+      }
+    }
+
+    // All checks passed - register delivery on-chain
+    const tx = await cfpContract.registerDelivery(receipt.proposalId);
+    const txReceipt = await tx.wait();
+
+    // Store file records in DB
+    for (const file of uploadedFiles || []) {
+      await deliveryRepository.insertDeliveredFileDb(
+        db,
+        callId,
+        receipt.proposalId,
+        file.originalname,
+        uploadedHashMap[file.originalname],
+        file.path,
+        file.size,
+      );
+    }
+
+    // Update proposal status to closed
+    try {
+      await proposalRepository.insertProposalsDb(
+        db,
+        receipt.proposalId,
+        callId,
+        receipt.data.title || "",
+        receipt.data.description || "",
+        receipt.proof,
+      );
+    } catch {
+      // May already exist, ignore
+    }
+
+    const receptionReceipt = {
+      version: "1",
+      timestamp: new Date().toISOString(),
+      callId,
+      proposalId: receipt.proposalId,
+      txHash: tx.hash,
+      blockNumber: txReceipt?.blockNumber ?? null,
+      files: (uploadedFiles || []).map(f => ({
+        name: f.originalname,
+        size: f.size,
+        hash: uploadedHashMap[f.originalname],
+      })),
+    };
+
+    res.status(201).json({
+      id: "OK",
+      message: "OK",
+      receptionReceipt,
+    });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ id: "INTERNAL_ERROR", message: "Error interno" });
+  }
+}
+
+export async function getCallDeliveries(req, res) {
+  const { callId } = req.params;
+  const db = getDb();
+  try {
+    const deliveries = await deliveryRepository.getDeliveriesByCallIdDb(db, callId);
+    res.status(200).json(deliveries);
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ id: "INTERNAL_ERROR", message: "Error interno" });
+  }
+}
+
+export async function getProposalFiles(req, res) {
+  const { callId, proposalId } = req.params;
+  const db = getDb();
+  try {
+    const files = await deliveryRepository.getFilesByProposalDb(db, callId, proposalId);
+    res.status(200).json(files.map(f => ({
+      name: f.filename,
+      hash: f.fileHash,
+      size: f.fileSize,
+      deliveredAt: f.deliveredAt,
+    })));
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ id: "INTERNAL_ERROR", message: "Error interno" });
+  }
+}
+
+export async function getFile(req, res) {
+  const { callId, proposalId, filename } = req.params;
+  const db = getDb();
+  try {
+    const files = await deliveryRepository.getFilesByProposalDb(db, callId, proposalId);
+    const match = files.find(f => f.filename === filename);
+    if (!match) {
+      return res.status(404).json({ id: "DELIVERY_NOT_FOUND", message: "Archivo no encontrado" });
+    }
+    res.sendFile(path.resolve(match.filePath));
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ id: "INTERNAL_ERROR", message: "Error interno" });
+  }
+}
+
+export async function getCallProposalsForDelivery(req, res) {
+  const { callId } = req.params;
+  const db = getDb();
+  try {
+    const callData = await factoryContract.calls(callId);
+    if (callData.creator === ethers.ZeroAddress) {
+      return res.status(404).json({ id: "CALLID_NOT_FOUND", message: "El llamado no existe" });
+    }
+    const cfpContract = new ethers.Contract(callData.cfp, cfpABI, wallet);
+    const count = Number(await cfpContract.proposalCount());
+    const proposals = [];
+    for (let i = 0; i < count; i++) {
+      const p = await cfpContract.proposals(i);
+      const dp = await cfpContract.proposalData(p);
+      const delivery = await cfpContract.deliveryData(p);
+      proposals.push({
+        proposalId: p,
+        sender: dp.sender,
+        timestamp: new Date(Number(dp.timestamp) * 1000).toISOString(),
+        delivered: delivery.timestamp > 0,
+        deliveryTimestamp: delivery.timestamp > 0
+          ? new Date(Number(delivery.timestamp) * 1000).toISOString()
+          : null,
+      });
+    }
+    res.status(200).json(proposals);
   } catch (error) {
     console.error(error);
     res.status(500).json({ id: "INTERNAL_ERROR", message: "Error interno" });

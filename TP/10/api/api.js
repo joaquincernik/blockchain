@@ -200,6 +200,18 @@ app.post(
 );
 app.get("/proposal-data/:call_id/:proposal", cfpController.proposalData);
 
+// Rutas de delivery ---------------------------------------------
+const deliveryUpload = cfpController.upload.fields([
+  { name: "receipt", maxCount: 1 },
+  { name: "files" },
+]);
+
+app.post("/deliver/:callId", deliveryUpload, cfpController.deliverPostClose);
+app.get("/deliveries/:callId", cfpController.getCallDeliveries);
+app.get("/deliveries/:callId/proposals", cfpController.getCallProposalsForDelivery);
+app.get("/files/:callId/:proposalId", cfpController.getProposalFiles);
+app.get("/files/:callId/:proposalId/:filename", cfpController.getFile);
+
 async function handle(evt, db) {
   try {
     console.log("SE ESCUCHO UN EVENTO Y SE SINCRONIZO CON BD");

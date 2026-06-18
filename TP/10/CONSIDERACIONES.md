@@ -36,3 +36,64 @@ Ante esto surge la problematica de que pasa si el usuario acepta el primer paso 
     * **Usuario deniega la firma**: se deja el registro de la base de datos como esta, sin los datos adicionales
 
 Se opto por dicha solucion considerando que nuestra interfaz web es solamente una de las maneras de que se esta interactuando con la blockchain, tenemos que tener en cuenta que puede haber personas que estan interactuando directamente con la blockchain, y deben estar reflejadas tambien tanto en la interfaz web como en la api.
+
+## Formato de recibos
+
+Se definen dos tipos de recibos JSON que se descargan/transfieren como prueba de una accion registrada en la blockchain.
+
+### Recibo de presentacion de propuesta
+
+Generado por el frontend (`SubmitProposal.vue`) al finalizar el registro de una propuesta. Contiene los datos originales, el hash de la transaccion y todas las pruebas Merkle devueltas por la API.
+
+```jsonc
+{
+  "version": "1",
+  "timestamp": "2026-06-18T12:00:00.000Z",
+  "callId": "0xabcd...",          // bytes32 del llamado
+  "proposalId": "0x1234...",      // bytes32 de la propuesta
+  "txHash": "0xffff...",          // hash de la transaccion on-chain
+  "blockNumber": 42,              // bloque donde se minteo
+  "data": {
+    "title": "Mi propuesta",
+    "description": "Descripcion",
+    "files": [
+      { "name": "documento.pdf", "hash": "0xaaaa..." }
+    ]
+  },
+  "proof": {
+    "0xbbbb...": {                // key = hash de la hoja (leaf)
+      "posicion": 0,              // posicion en el arbol Merkle
+      "prueba": ["0xcccc..."]     // siblings para reconstruir la raiz
+    }
+    // ... una entrada por cada leaf (callId, title, desc, cada file)
+  }
+}
+```
+
+- `proof` contiene **todas** las pruebas Merkle (callId, titleHash, descHash y el hash de cada archivo), no solo las de los archivos.
+- Sirve para verificar posteriormente que los datos presentados coinciden con los registrados on-chain, usando el endpoint `POST /verify-proof`.
+
+### Recibo de recepcion de entrega post-cierre
+
+Generado por la API (`cfpController.deliverPostClose`) al finalizar la entrega de archivos post-cierre. Se devuelve en la respuesta del `POST /deliver/:callId`.
+
+```jsonc
+{
+  "version": "1",
+  "timestamp": "2026-06-18T14:00:00.000Z",
+  "callId": "0xabcd...",
+  "proposalId": "0x1234...",
+  "txHash": "0xffff...",
+  "blockNumber": 43,
+  "files": [
+    {
+      "name": "documento.pdf",
+      "size": 204800,
+      "hash": "0xaaaa..."
+    }
+  ]
+}
+```
+
+- Incluye el hash de cada archivo entregado, calculado por la API al recibirlo.
+- Sirve como comprobante de que los archivos fueron recibidos y registrados on-chain por el sistema.

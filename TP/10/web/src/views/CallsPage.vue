@@ -72,8 +72,18 @@
                   <h4 class="text-sm font-semibold text-gray-700 truncate">{{ c.title }}</h4>
                   <p v-if="c.description" class="text-xs text-gray-400 mt-1 line-clamp-2">{{ c.description }}</p>
                 </div>
-                <div class="text-xs text-gray-400 whitespace-nowrap shrink-0">
-                  Cerró: {{ c.closingTimeFormatted }}
+                <div class="flex items-center gap-3 shrink-0">
+                  <RouterLink :to="`/deliver/${c.callId}`"
+                    class="text-xs text-red-600 hover:text-red-700 underline whitespace-nowrap">
+                    Entregar archivos
+                  </RouterLink>
+                  <RouterLink :to="`/deliveries/${c.callId}`"
+                    class="text-xs text-red-600 hover:text-red-700 underline whitespace-nowrap">
+                    Ver entregas
+                  </RouterLink>
+                  <div class="text-xs text-gray-400 whitespace-nowrap">
+                    Cerró: {{ c.closingTimeFormatted }}
+                  </div>
                 </div>
               </div>
             </div>

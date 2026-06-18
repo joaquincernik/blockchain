@@ -83,6 +83,19 @@ async function configurarTablas(db) {
       FOREIGN KEY(callId) REFERENCES calls(callId)
     );
   `);
+  await db.exec(`
+    CREATE TABLE IF NOT EXISTS delivered_files (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      callId TEXT NOT NULL,
+      proposalId TEXT NOT NULL,
+      filename TEXT NOT NULL,
+      fileHash TEXT NOT NULL,
+      filePath TEXT NOT NULL,
+      fileSize INTEGER NOT NULL,
+      deliveredAt TEXT NOT NULL,
+      FOREIGN KEY(proposalId) REFERENCES proposals(proposalId)
+    );
+  `);
   console.log("Tablas listas.");
 }
 
