@@ -182,6 +182,59 @@ export const useEnsStore = defineStore("ens", () => {
     }
   }
 
+  async function configureCallENS(name, cfpAddress, callId, { startStep = 1, total = 3 } = {}) {
+    if (!blockchain.signer || !registryAddress.value || !resolverAddress.value) {
+      throw new Error("Faltan datos de configuración ENS o wallet no conectada")
+    }
+
+    loading.value = true
+    try {
+      const fullEnsName = `${name}.llamados.cfp`
+      const nameNode = ethers.namehash(fullEnsName)
+
+      const registry = new ethers.Contract(
+        registryAddress.value,
+        registryAbi.value,
+        blockchain.signer,
+      )
+
+      txStep.value = `TX ${startStep}/${total}: Configurando resolutor...`
+      txCurrent.value = startStep
+      const tx1 = await registry.setResolver(nameNode, resolverAddress.value)
+      await tx1.wait()
+
+      const resolver = new ethers.Contract(
+        resolverAddress.value,
+        resolverAbi.value,
+        blockchain.signer,
+      )
+      txStep.value = `TX ${startStep + 1}/${total}: Configurando resolución directa...`
+      txCurrent.value = startStep + 1
+      const tx2 = await resolver.setAddr(nameNode, cfpAddress)
+      await tx2.wait()
+
+      txStep.value = `TX ${startStep + 2}/${total}: Configurando resolución inversa...`
+      txCurrent.value = startStep + 2
+      const reverseRegistrarAddress = await getReverseRegistrarAddress()
+      if (reverseRegistrarAddress) {
+        const factory = new ethers.Contract(
+          contract.factoryAddress,
+          contract.factoryABI,
+          blockchain.signer,
+        )
+        const tx3 = await factory.configureCallENS(callId, fullEnsName, reverseRegistrarAddress)
+        await tx3.wait()
+      }
+
+      return true
+    } finally {
+      loading.value = false
+      txStep.value = ""
+      txCurrent.value = 0
+      txTotal.value = 0
+    }
+  }
+
   async function fetchUserEnsName(address) {
     if (!address) {
       userEnsName.value = null
@@ -210,6 +263,7 @@ export const useEnsStore = defineStore("ens", () => {
     reverseResolve,
     registerUserENS,
     registerCallENS,
+    configureCallENS,
     fetchUserEnsName,
   }
 })

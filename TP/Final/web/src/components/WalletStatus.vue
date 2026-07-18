@@ -17,7 +17,7 @@
     <template v-else>
       <div class="flex items-center gap-2">
         <span class="w-2 h-2 rounded-full bg-green-500" />
-        <span class="text-sm font-mono text-gray-700">{{ truncatedAddress }}</span>
+        <span class="text-xs font-mono text-gray-700 max-w-[120px] truncate">{{ displayName }}</span>
         <span
           v-if="role === 'admin'"
           class="px-2 py-0.5 text-xs font-medium bg-red-100 text-red-700 rounded"
@@ -46,17 +46,26 @@
 </template>
 
 <script setup>
-import { computed } from "vue"
+import { computed, ref, watch } from "vue"
 import { storeToRefs } from "pinia"
 import { useBlockchainStore } from "../stores/blockchain"
 import { useRoleStore } from "../stores/role"
+import { useEnsDisplay } from "../composables/useEnsDisplay"
 
 const blockchain = useBlockchainStore()
 const { role } = storeToRefs(useRoleStore())
+const { ensNameFor } = useEnsDisplay()
 
 const hasMetaMask = computed(() => typeof window !== "undefined")
 const truncatedAddress = computed(() => {
   if (!blockchain.account) return ""
   return `${blockchain.account.slice(0, 6)}...${blockchain.account.slice(-4)}`
 })
+
+const displayName = ref("")
+watch(() => blockchain.account, async (account) => {
+  if (!account) { displayName.value = ""; return }
+  const name = await ensNameFor(account)
+  displayName.value = name || truncatedAddress.value
+}, { immediate: true })
 </script>

@@ -64,7 +64,7 @@
             <span v-else>Compromiso NO encontrado en la cadena</span>
           </div>
           <div v-if="chainResult.exists" class="text-gray-600 space-y-0.5">
-            <div>Sender: <span class="font-mono text-xs">{{ chainResult.sender }}</span></div>
+            <div>Sender: <span class="font-mono text-xs">{{ chainEnsName || chainResult.sender }}</span></div>
             <div>Bloque: <span class="font-mono text-xs">{{ chainResult.blockNumber }}</span></div>
             <div>Timestamp: <span class="text-xs">{{ chainResult.timestamp }}</span></div>
             <div>Estado: <span class="text-xs">{{ chainResult.estado }}</span></div>
@@ -120,15 +120,18 @@ import { ref } from "vue"
 import axios from "axios"
 import { ethers } from "ethers"
 import { useContractStore } from "../stores/contract"
+import { useEnsDisplay } from "../composables/useEnsDisplay"
 import { computeFileHash } from "../utils/proposal.js"
 
 const { apiUrl } = useContractStore()
+const { ensNameFor } = useEnsDisplay()
 
 const receipt = ref(null)
 const parseError = ref(null)
 
 const verifying = ref(false)
 const chainResult = ref(null)
+const chainEnsName = ref(null)
 
 const verifyTitle = ref("")
 const verifyDescription = ref("")
@@ -159,6 +162,7 @@ function handleFileUpload(e) {
 async function verifyOnChain() {
   verifying.value = true
   chainResult.value = null
+  chainEnsName.value = null
   try {
     const res = await axios.get(`${apiUrl}/proposal-data/${receipt.value.callId}/${receipt.value.proposalId}`)
     chainResult.value = {
@@ -168,6 +172,7 @@ async function verifyOnChain() {
       timestamp: res.data.timestamp,
       estado: res.data.estado,
     }
+    chainEnsName.value = await ensNameFor(res.data.sender)
   } catch (err) {
     if (err.response?.status === 404) {
       chainResult.value = { exists: false }

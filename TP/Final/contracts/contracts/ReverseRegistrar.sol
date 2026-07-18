@@ -55,6 +55,19 @@ contract ReverseRegistrar {
     }
 
     /**
+     * Registra el nombre primario para una dirección arbitraria.
+     * Permite que un contrato (ej: CFPFactory) establezca el nombre
+     * inverso de otra dirección (ej: un contrato CFP desplegado).
+     *
+     * @param addr  La dirección cuyo reverse se quiere configurar
+     * @param name  El nombre ENS a asociar, ej: "mi-llamado.llamados.cfp"
+     * @return node El nodo inverso creado
+     */
+    function setNameFor(address addr, string calldata name) external returns (bytes32) {
+        return _setName(addr, addr, name);
+    }
+
+    /**
      * Calcula el nodo inverso de una dirección:
      *   keccak256(ADDR_REVERSE_NODE ‖ keccak256(<addr_hex_lowercase>))
      */

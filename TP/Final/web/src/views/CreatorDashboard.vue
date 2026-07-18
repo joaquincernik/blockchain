@@ -55,6 +55,8 @@
           <table class="w-full text-sm text-left">
             <thead class="text-gray-500 uppercase text-xs border-b border-gray-200">
               <tr>
+                <th class="px-4 py-3 font-medium">Nombre ENS</th>
+                <th class="px-4 py-3 font-medium">Dirección CFP</th>
                 <th class="px-4 py-3 font-medium">Título</th>
                 <th class="px-4 py-3 font-medium">Descripción</th>
                 <th class="px-4 py-3 font-medium">Cierre</th>
@@ -63,6 +65,8 @@
             </thead>
             <tbody class="divide-y divide-gray-100">
               <tr v-for="c in createdCalls" :key="c.callId" :class="['hover:bg-gray-50', { 'opacity-40 cursor-not-allowed': !c.title }]">
+                <td class="px-4 py-3 text-gray-700 text-sm">{{ c.ensName || '—' }}</td>
+                <td class="px-4 py-3 font-mono text-gray-700 text-xs">{{ c.cfp || '—' }}</td>
                 <td class="px-4 py-3 text-gray-700 max-w-[200px] truncate font-medium">{{ c.title || 'Llamado sin completar' }}</td>
                 <td class="px-4 py-3 text-gray-500 max-w-[250px] truncate">{{ c.description || '—' }}</td>
                 <td class="px-4 py-3 text-gray-500 text-xs whitespace-nowrap">{{ c.closingTime || '—' }}</td>
@@ -95,12 +99,14 @@ import { useBlockchainStore } from "../stores/blockchain"
 import { useContractStore } from "../stores/contract"
 import { useRoleStore } from "../stores/role"
 import { useRegistrationStore } from "../stores/registration"
+import { useEnsDisplay } from "../composables/useEnsDisplay"
 
 const blockchain = useBlockchainStore()
 const contract = useContractStore()
 const { account } = storeToRefs(blockchain)
 const { role } = storeToRefs(useRoleStore())
 const registration = useRegistrationStore()
+const { ensNameFor } = useEnsDisplay()
 
 const error = ref(null)
 const createdCalls = ref([])
@@ -131,16 +137,19 @@ async function loadCreatedCalls() {
       let description = ""
       let closingTime = ""
       let dbStatus = ""
+      let cfpAddress = ""
 
       try {
         const res = await axios.get(`${contract.apiUrl}/calls/${callId}`)
         title = res.data.title || ""
         description = res.data.description || ""
         dbStatus = res.data.status || ""
+        cfpAddress = res.data.cfp || ""
       } catch {
         title = ""
         description = ""
         dbStatus = ""
+        cfpAddress = ""
       }
 
       if (dbStatus === "created") {
@@ -159,7 +168,12 @@ async function loadCreatedCalls() {
         }
       }
 
-      calls.push({ callId, title, description, closingTime, status: dbStatus || "created" })
+      let ensName = ""
+      if (cfpAddress) {
+        ensName = await ensNameFor(cfpAddress) || ""
+      }
+
+      calls.push({ callId, title, description, closingTime, status: dbStatus || "created", cfp: cfpAddress, ensName })
     }
 
     createdCalls.value = calls

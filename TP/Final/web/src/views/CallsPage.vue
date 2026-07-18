@@ -29,7 +29,7 @@
 
         <div v-for="(calls, creator) in openFiltered" :key="creator" class="mb-6">
           <h3 class="text-sm font-title font-mono text-gray-500 mb-2">
-            Creador: <span class="text-gray-700">{{ c.creatorName || shortAddress(creator) }}</span>
+            Creador: <span class="text-gray-700">{{ calls[0]?.creatorName || shortAddress(creator) }}</span>
           </h3>
 
           <div class="space-y-3">
@@ -39,10 +39,16 @@
                 <div class="min-w-0 flex-1">
                   <h4 class="text-sm font-semibold text-gray-900 truncate">{{ c.title }}</h4>
                   <p v-if="c.description" class="text-xs text-gray-500 mt-1 line-clamp-2">{{ c.description }}</p>
-                  <p class="text-xs text-gray-300 mt-1 line-clamp-2">{{ c.callId }}</p>
+                  <p v-if="c.cfp" class="text-xs text-gray-400 mt-1 font-mono">
+                    ENS llamado: {{ cfpEnsMap.get(c.cfp.toLowerCase()) || shortAddress(c.cfp) }}
+                  </p>
+                  <p v-if="c.cfp" class="text-xs text-gray-400 mt-1 font-mono">
+                    Address llamado: {{ c.cfp }}
+                  </p>
+                  <p class="text-xs text-gray-300 mt-1 line-clamp-2">CallId: {{ c.callId }}</p>
                 </div>
                 <div class="flex items-center gap-3 shrink-0">
-                  <RouterLink :to="`/submit-proposal/${c.callId}`"
+                  <RouterLink v-if="creator.toLowerCase() !== blockchain.account?.toLowerCase()" :to="`/submit-proposal/${c.callId}`"
                     class="text-xs text-red-600 hover:text-red-700 underline whitespace-nowrap">
                     Presentar propuesta
                   </RouterLink>
@@ -61,7 +67,7 @@
 
         <div v-for="(calls, creator) in closedFiltered" :key="creator" class="mb-6">
           <h3 class="text-sm font-title font-mono text-gray-500 mb-2">
-            Creador: <span class="text-gray-700">{{ c.creatorName || shortAddress(creator) }}</span>
+            Creador: <span class="text-gray-700">{{ calls[0]?.creatorName || shortAddress(creator) }}</span>
           </h3>
 
           <div class="space-y-3">
@@ -71,6 +77,9 @@
                 <div class="min-w-0 flex-1">
                   <h4 class="text-sm font-semibold text-gray-700 truncate">{{ c.title }}</h4>
                   <p v-if="c.description" class="text-xs text-gray-400 mt-1 line-clamp-2">{{ c.description }}</p>
+                  <p v-if="c.cfp" class="text-xs text-gray-400 mt-1 font-mono">
+                    Llamado: {{ cfpEnsMap.get(c.cfp.toLowerCase()) || shortAddress(c.cfp) }}
+                  </p>
                 </div>
                 <div class="flex items-center gap-3 shrink-0">
                   <RouterLink :to="`/deliver/${c.callId}`"
@@ -95,18 +104,23 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from "vue"
+import { ref, computed, onMounted, reactive } from "vue"
 import { RouterLink } from "vue-router"
 import axios from "axios"
 import { useContractStore } from "../stores/contract"
+import { useBlockchainStore } from "../stores/blockchain"
+import { useEnsDisplay } from "../composables/useEnsDisplay"
 
 const { apiUrl } = useContractStore()
+const blockchain = useBlockchainStore()
+const { ensNameFor } = useEnsDisplay()
 
 const loading = ref(true)
 const error = ref(null)
 const calls = ref([])
 const addressFilter = ref("")
 const statusFilter = ref("all")
+const cfpEnsMap = reactive(new Map())
 
 const filtered = computed(() => {
   return calls.value.filter(c => {
@@ -168,6 +182,12 @@ onMounted(async () => {
         closingTimeFormatted: formatDate(c.closingTime),
         _open: c.closingTime ? new Date(c.closingTime) > now : false,
       }))
+
+    const cfpAddrs = [...new Set(calls.value.map(c => c.cfp).filter(Boolean))]
+    await Promise.all(cfpAddrs.map(async (addr) => {
+      const name = await ensNameFor(addr)
+      if (name) cfpEnsMap.set(addr.toLowerCase(), name)
+    }))
   } catch (err) {
     error.value = "Error al cargar los llamados"
   } finally {

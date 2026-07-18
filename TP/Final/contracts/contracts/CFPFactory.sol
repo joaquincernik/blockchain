@@ -3,6 +3,10 @@ pragma solidity ^0.8.19;
 
 import "./CFP.sol";
 
+interface IReverseRegistrar {
+    function setNameFor(address addr, string calldata name) external returns (bytes32);
+}
+
 contract CFPFactory {
     // Evento que se emite cuando se crea un llamado a presentación de propuestas
     event CFPCreated(address creator, bytes32 callId, CFP cfp);
@@ -147,6 +151,26 @@ contract CFPFactory {
         cfpMapping[callId] = CallForProposals(creator, newCFP);
         emit CFPCreated(creator, callId, newCFP);
         return newCFP;
+    }
+
+    /** Configura la resolución inversa ENS para un llamado.
+     *  Asocia la dirección del contrato CFP con el nombre ENS dado.
+     *  Solo puede ser invocada por el creador del llamado.
+     */
+    function configureCallENS(
+        bytes32 callId,
+        string calldata ensName,
+        address reverseRegistrar
+    )
+        public
+    {
+        require(
+            cfpMapping[callId].creator == msg.sender,
+            "No autorizado"
+        );
+        address cfpAddress = address(cfpMapping[callId].cfp);
+        require(cfpAddress != address(0), "El llamado no existe");
+        IReverseRegistrar(reverseRegistrar).setNameFor(cfpAddress, ensName);
     }
 
     // Devuelve la cantidad de cuentas que han creado llamados.

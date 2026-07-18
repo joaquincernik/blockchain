@@ -28,7 +28,7 @@
               Presentada: {{ p.timestamp }}
             </div>
             <div class="text-xs text-gray-500">
-              Presentante: <span class="font-mono">{{ p.sender.slice(0, 10) }}…</span>
+              Presentante: <span class="font-mono">{{ ensNames[p.sender] || p.sender.slice(0, 10) }}…</span>
             </div>
             <div class="mt-2">
               <span v-if="p.delivered"
@@ -73,10 +73,12 @@ import { ref, computed, onMounted } from "vue"
 import { useRoute } from "vue-router"
 import axios from "axios"
 import { useContractStore } from "../stores/contract"
+import { useEnsDisplay } from "../composables/useEnsDisplay"
 
 const { apiUrl } = useContractStore()
 const route = useRoute()
 const callId = computed(() => route.params.callId)
+const { ensNameFor } = useEnsDisplay()
 
 const loading = ref(true)
 const error = ref(null)
@@ -85,11 +87,22 @@ const expandedProposal = ref(null)
 const filesMap = ref({})
 const loadingFiles = ref({})
 const filesError = ref({})
+const ensNames = ref({})
 
 onMounted(async () => {
   try {
     const res = await axios.get(`${apiUrl}/deliveries/${callId.value}/proposals`)
     proposals.value = res.data
+    const senders = [...new Set(res.data.map(p => p.sender))]
+    const results = await Promise.all(senders.map(async (addr) => {
+      const name = await ensNameFor(addr)
+      return { addr, name }
+    }))
+    const map = {}
+    for (const { addr, name } of results) {
+      map[addr] = name
+    }
+    ensNames.value = map
   } catch {
     error.value = "Error al cargar entregas"
   } finally {

@@ -68,6 +68,13 @@
       </button>
     </div>
 
+    <div v-else-if="creating" class="bg-white border border-gray-200 rounded-lg p-6 max-w-lg space-y-4">
+      <div class="px-4 py-3 bg-yellow-50 border border-yellow-200 text-yellow-800 text-sm rounded-lg">
+        {{ ens.txStep || 'Iniciando...' }}<br>
+        <span class="text-xs">Aceptá la transacción en MetaMask.</span>
+      </div>
+    </div>
+
     <div v-else class="bg-white border border-gray-200 rounded-lg p-6 max-w-lg space-y-4">
       <div v-if="createError" class="px-4 py-3 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg">
         {{ createError }}
@@ -218,14 +225,27 @@ async function handleCreateCall() {
   }
 
   try {
-    // 1. Registrar nombre ENS del llamado
+    ens.txTotal = 5
+
+    // TX 1/5: Registrar nombre ENS del llamado
+    ens.txStep = "TX 1/5: Registrando nombre ENS..."
+    ens.txCurrent = 1
     await ens.fetchConfig()
     await ens.registerCallENS(callEnsName.value.trim())
 
-    // 2. Crear llamado en el contrato
+    // TX 2/5: Crear llamado en el contrato
+    ens.txStep = "TX 2/5: Creando llamado en la blockchain..."
+    ens.txCurrent = 2
     const c = new ethers.Contract(contract.factoryAddress, contract.factoryABI, blockchain.signer)
     const tx = await c.create(callId, closingTimestamp)
     await tx.wait()
+
+    // 3. Obtener dirección del CFP desplegado
+    const callData = await c.calls(callId)
+    const cfpAddress = callData.cfp
+
+    // TX 3-5/5: Configurando resolución ENS completa (directa + inversa)
+    await ens.configureCallENS(callEnsName.value.trim(), cfpAddress, callId, { startStep: 3, total: 5 })
 
     try {
       await axios.post(`${contract.apiUrl}/call-temporal`, {
