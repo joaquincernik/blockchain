@@ -289,6 +289,16 @@ app.post(
   validateFiles,
   proposalController.buildProposal,
 );
+app.get(
+  "/calls/:callId/check-proposal/:address",
+  validateHeader,
+  proposalController.checkUserProposal,
+);
+app.get(
+  "/calls/:callId/receipt/:address",
+  validateHeader,
+  proposalController.getReceipt,
+);
 
 // Rutas de delivery ---------------------------------------------
 const deliveryUpload = cfpController.upload.fields([

@@ -158,3 +158,87 @@ export async function syncProposal(req, res) {
     return res.status(500).json({ id: "INTERNAL_ERROR", message: "Error interno" });
   }
 }
+
+export async function checkUserProposal(req, res) {
+  const { callId, address } = req.params;
+  try {
+    const callData = await factoryContract.calls(callId);
+    if (callData.creator === ethers.ZeroAddress) {
+      return res.status(404).json({ hasProposal: false });
+    }
+
+    const cfpAbi = [
+      "function proposalCount() view returns (uint256)",
+      "function proposals(uint256) view returns (bytes32)",
+      "function proposalData(bytes32) view returns (tuple(address sender, uint256 blockNumber, uint256 timestamp))",
+    ];
+    const cfp = new ethers.Contract(callData.cfp, cfpAbi, factoryContract.runner);
+    const count = Number(await cfp.proposalCount());
+
+    for (let i = 0; i < count; i++) {
+      const pHash = await cfp.proposals(i);
+      const pData = await cfp.proposalData(pHash);
+      if (pData.sender.toLowerCase() === address.toLowerCase()) {
+        return res.status(200).json({ hasProposal: true, proposalId: pHash });
+      }
+    }
+
+    return res.status(200).json({ hasProposal: false });
+  } catch (error) {
+    console.error(error);
+    return res.status(500).json({ hasProposal: false });
+  }
+}
+
+export async function getReceipt(req, res) {
+  const { callId, address } = req.params;
+  const db = getDb();
+  try {
+    const callData = await factoryContract.calls(callId);
+    if (callData.creator === ethers.ZeroAddress) {
+      return res.status(404).json({ id: "CALLID_NOT_FOUND", message: "El llamado no existe" });
+    }
+
+    const cfpAbi = [
+      "function proposalCount() view returns (uint256)",
+      "function proposals(uint256) view returns (bytes32)",
+      "function proposalData(bytes32) view returns (tuple(address sender, uint256 blockNumber, uint256 timestamp))",
+    ];
+    const cfp = new ethers.Contract(callData.cfp, cfpAbi, factoryContract.runner);
+    const count = Number(await cfp.proposalCount());
+
+    let proposalId = null;
+    for (let i = 0; i < count; i++) {
+      const pHash = await cfp.proposals(i);
+      const pData = await cfp.proposalData(pHash);
+      if (pData.sender.toLowerCase() === address.toLowerCase()) {
+        proposalId = pHash;
+        break;
+      }
+    }
+
+    if (!proposalId) {
+      return res.status(404).json({ id: "PROPOSAL_NOT_FOUND", message: "No se encontró propuesta para esta dirección" });
+    }
+
+    const dbProposal = await proposalRepository.getProposalsDb(db, callId, proposalId);
+
+    const receipt = {
+      version: "1",
+      timestamp: new Date().toISOString(),
+      callId,
+      proposalId,
+      data: {
+        title: dbProposal?.title || "",
+        description: dbProposal?.description || "",
+        files: [],
+      },
+      proof: dbProposal?.proof || {},
+    };
+
+    return res.status(200).json(receipt);
+  } catch (error) {
+    console.error(error);
+    return res.status(500).json({ id: "INTERNAL_ERROR", message: "Error interno" });
+  }
+}

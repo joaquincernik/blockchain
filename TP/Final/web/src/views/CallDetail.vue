@@ -42,6 +42,14 @@
             <span class="font-medium">Garantía:</span> {{ formatTokens(callInfo.guaranteeAmount) }} tokens CFPT
           </div>
           <div><span class="font-medium">Propuestas:</span> {{ callInfo.proposalCount }}</div>
+          <div v-if="deliveryTotal > 0">
+            <span class="font-medium">Archivos entregados:</span> {{ deliveredCount }} de {{ deliveryTotal }} ({{ deliveryPercent }}%)
+            <div class="mt-1 w-full bg-gray-200 rounded-full h-2">
+              <div class="h-2 rounded-full transition-all"
+                :class="deliveryPercent === 100 ? 'bg-green-500' : deliveryPercent > 0 ? 'bg-amber-400' : 'bg-gray-300'"
+                :style="{ width: deliveryPercent + '%' }"></div>
+            </div>
+          </div>
           <div><span class="font-medium">Cerró:</span> {{ callInfo.closingTimeFormatted }}</div>
         </div>
       </div>
@@ -149,10 +157,17 @@ const isCreator = ref(false)
 const userHasProposal = ref(false)
 const userIsRefundable = ref(false)
 const userAlreadyClaimed = ref(false)
+const deliveredCount = ref(0)
+const deliveryTotal = ref(0)
 
 const callClosed = computed(() => {
   if (!callInfo.value?.closingTime) return false
   return callInfo.value.closingTime * 1000 < Date.now()
+})
+
+const deliveryPercent = computed(() => {
+  if (deliveryTotal.value === 0) return 0
+  return Math.round((deliveredCount.value / deliveryTotal.value) * 100)
 })
 
 function shortAddress(addr) {
@@ -260,6 +275,15 @@ watch([() => contract.factoryAddress, () => contract.factoryABI], async () => {
     } catch { /* empty */ }
 
     isCreator.value = account.value && callData.creator.toLowerCase() === account.value.toLowerCase()
+
+    if (proposalCount > 0) {
+      try {
+        const propRes = await axios.get(`${contract.apiUrl}/calls/${callId.value}/proposals`)
+        const props = propRes.data || []
+        deliveryTotal.value = props.length
+        deliveredCount.value = props.filter(p => p.delivered).length
+      } catch { /* empty */ }
+    }
 
     callInfo.value = {
       callId: callId.value,

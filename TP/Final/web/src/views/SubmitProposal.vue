@@ -10,7 +10,7 @@
 
     <div v-if="loadingCall" class="text-gray-500">Cargando información del llamado…</div>
 
-    <template v-else-if="!submitted">
+    <template v-else-if="!submitted && !alreadySubmitted">
       <div v-if="hasGuarantee"
         class="px-4 py-3 bg-amber-50 border border-amber-300 text-amber-900 text-sm rounded-lg mb-4">
         <strong>Llamado con garantía</strong> — La presentación no es anónima. Se depositarán
@@ -30,6 +30,12 @@
         class="px-4 py-3 bg-yellow-50 border border-yellow-200 text-yellow-800 text-sm rounded-lg mb-4">
         Necesitás tener registrado un nombre ENS para presentar propuestas.
         <RouterLink to="/register-ens" class="underline font-medium ml-1">Registrar ENS →</RouterLink>
+      </div>
+
+      <div v-if="alreadySubmitted"
+        class="px-4 py-3 bg-purple-50 border border-purple-200 text-purple-800 text-sm rounded-lg mb-4">
+        Ya presentaste una propuesta en este llamado.
+        <RouterLink to="/calls" class="underline font-medium ml-1">Volver a Llamados</RouterLink>
       </div>
 
       <div v-if="hasGuarantee && blockchain.account && userHasEns" class="px-4 py-3 bg-amber-50 border border-amber-200 text-amber-800 text-sm rounded-lg mb-4">
@@ -177,6 +183,7 @@ const showCallAddress = ref(false)
 const tokenBalance = ref(0n)
 const userHasEns = ref(false)
 const userEnsChecked = ref(false)
+const alreadySubmitted = ref(false)
 
 const canSubmit = computed(() => {
   if (!callId.value || !title.value.trim()) return false
@@ -368,6 +375,10 @@ onMounted(async () => {
     if (account.value) {
       await ensStore.fetchUserEnsName(account.value)
       userHasEns.value = !!ensStore.userEnsName
+      try {
+        const checkRes = await axios.get(`${contract.apiUrl}/calls/${callId.value}/check-proposal/${account.value}`)
+        alreadySubmitted.value = checkRes.data.hasProposal
+      } catch { /* empty */ }
     }
     userEnsChecked.value = true
   } catch {

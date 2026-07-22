@@ -47,7 +47,10 @@
             .usuarios.cfp
           </span>
         </div>
-        <p v-if="ensName && !nameAvailable" class="text-xs text-red-500 mt-1">
+        <p v-if="ensName && hasSpaces" class="text-xs text-red-500 mt-1">
+          El nombre no puede contener espacios.
+        </p>
+        <p v-else-if="ensName && !nameAvailable" class="text-xs text-red-500 mt-1">
           Ese nombre ya está registrado. Elegí otro.
         </p>
         <p v-else-if="ensName && nameAvailable" class="text-xs text-green-600 mt-1">
@@ -61,7 +64,7 @@
       </div>
 
       <button v-if="step === 'idle'" @click="handleRegister"
-        :disabled="!ensName.trim() || !nameAvailable || ensLoading"
+        :disabled="!ensName.trim() || !nameAvailable || hasSpaces || ensLoading"
         class="px-6 py-2 bg-red-600 text-white text-sm rounded-lg hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors">
         {{ ensLoading ? 'Registrando…' : 'Registrar Nombre' }}
       </button>
@@ -89,6 +92,7 @@ const router = useRouter()
 const ensName = ref("")
 const nameAvailable = ref(false)
 const checkingName = ref(false)
+const hasSpaces = ref(false)
 const step = ref("idle")
 const registerError = ref(null)
 const registerSuccess = ref(false)
@@ -109,7 +113,8 @@ watch(account, async () => {
 }, { immediate: true })
 
 watch(ensName, async (val) => {
-  if (!val || val.length < 2) {
+  hasSpaces.value = /\s/.test(val)
+  if (!val || val.length < 2 || hasSpaces.value) {
     nameAvailable.value = false
     return
   }
@@ -124,7 +129,7 @@ watch(ensName, async (val) => {
 })
 
 async function handleRegister() {
-  if (!ensName.value.trim() || !nameAvailable.value) return
+  if (!ensName.value.trim() || !nameAvailable.value || hasSpaces.value) return
 
   registerError.value = null
   registerSuccess.value = false

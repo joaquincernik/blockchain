@@ -33,6 +33,14 @@
         <div class="text-sm text-gray-600">
           <strong>Propuestas presentadas:</strong> {{ proposals.length }}
         </div>
+        <div v-if="deliveryTotal > 0" class="text-sm text-gray-600">
+          <strong>Archivos entregados:</strong> {{ deliveredCount }} de {{ deliveryTotal }} ({{ deliveryPercent }}%)
+          <div class="mt-1 w-full bg-gray-200 rounded-full h-2">
+            <div class="h-2 rounded-full transition-all"
+              :class="deliveryPercent === 100 ? 'bg-green-500' : deliveryPercent > 0 ? 'bg-amber-400' : 'bg-gray-300'"
+              :style="{ width: deliveryPercent + '%' }"></div>
+          </div>
+        </div>
         <div v-if="callData.finalized" class="px-3 py-2 bg-blue-50 border border-blue-200 text-blue-700 text-xs rounded-lg">
           Este llamado ya fue finalizado.
         </div>
@@ -48,7 +56,13 @@
             <input type="checkbox" v-model="selectedProposers" :value="p.sender"
               class="w-4 h-4 text-red-600 border-gray-300 rounded focus:ring-red-500" />
             <div class="min-w-0 flex-1">
-              <div class="text-sm font-medium text-gray-700 truncate">{{ senderEnsMap.get(p.sender.toLowerCase()) || shortAddr(p.sender) }}</div>
+              <div class="flex items-center gap-2">
+                <div class="text-sm font-medium text-gray-700 truncate">{{ senderEnsMap.get(p.sender.toLowerCase()) || shortAddr(p.sender) }}</div>
+                <span v-if="deliveryMap.get(p.proposalId) === true"
+                  class="inline-block px-1.5 py-0.5 text-xs font-medium rounded bg-green-100 text-green-700">Entregó</span>
+                <span v-else-if="deliveryMap.has(p.proposalId)"
+                  class="inline-block px-1.5 py-0.5 text-xs font-medium rounded bg-red-100 text-red-600">Sin entrega</span>
+              </div>
               <div class="text-xs text-gray-400">Propuesta: {{ p.proposalId.slice(0, 10) }}…</div>
               <button @click.stop="toggleFiles(p.proposalId)"
                 class="text-xs text-red-600 hover:text-red-700 underline mt-1">
@@ -133,11 +147,19 @@ const proposals = ref([])
 const selectedProposers = ref([])
 const senderEnsMap = reactive(new Map())
 const callEnsName = ref(null)
+const deliveryMap = reactive(new Map())
+const deliveredCount = ref(0)
+const deliveryTotal = ref(0)
 
 const expandedProposal = ref(null)
 const filesMap = ref({})
 const loadingFiles = ref({})
 const filesError = ref({})
+
+const deliveryPercent = computed(() => {
+  if (deliveryTotal.value === 0) return 0
+  return Math.round((deliveredCount.value / deliveryTotal.value) * 100)
+})
 
 function shortAddr(addr) {
   return addr ? addr.slice(0, 6) + "…" + addr.slice(-4) : ""
@@ -248,6 +270,18 @@ watch([() => contract.factoryAddress, () => contract.factoryABI], async () => {
       finalized: fin,
     }
     proposals.value = props
+
+    if (props.length > 0) {
+      try {
+        const propRes = await axios.get(`${contract.apiUrl}/calls/${callId.value}/proposals`)
+        const deliveryProps = propRes.data || []
+        deliveryTotal.value = deliveryProps.length
+        deliveredCount.value = deliveryProps.filter(p => p.delivered).length
+        for (const p of deliveryProps) {
+          deliveryMap.set(p.proposalId, p.delivered)
+        }
+      } catch { /* empty */ }
+    }
 
     ensNameFor(callInfo.cfp).then(name => {
       callEnsName.value = name

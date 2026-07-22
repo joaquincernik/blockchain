@@ -51,7 +51,16 @@
                   <p class="text-xs text-gray-300 mt-1 line-clamp-2">CallId: {{ c.callId }}</p>
                 </div>
                 <div class="flex items-center gap-3 shrink-0">
-                  <RouterLink v-if="creator.toLowerCase() !== blockchain.account?.toLowerCase()" :to="`/submit-proposal/${c.callId}`"
+                  <template v-if="userProposalsMap.has(c.callId)">
+                    <span class="inline-block px-2 py-0.5 text-xs font-medium rounded-full bg-purple-100 text-purple-700">
+                      Ya presentaste propuesta
+                    </span>
+                    <button @click="downloadReceipt(c.callId)"
+                      class="text-xs text-purple-600 hover:text-purple-700 underline whitespace-nowrap">
+                      Descargar recibo
+                    </button>
+                  </template>
+                  <RouterLink v-else-if="creator.toLowerCase() !== blockchain.account?.toLowerCase()" :to="`/submit-proposal/${c.callId}`"
                     class="text-xs text-red-600 hover:text-red-700 underline whitespace-nowrap">
                     Presentar propuesta
                   </RouterLink>
@@ -103,6 +112,15 @@
                   </p>
                 </div>
                 <div class="flex items-center gap-3 shrink-0">
+                  <template v-if="userProposalsMap.has(c.callId)">
+                    <span class="inline-block px-2 py-0.5 text-xs font-medium rounded-full bg-purple-100 text-purple-700 whitespace-nowrap">
+                      Ya presentaste propuesta
+                    </span>
+                    <button @click="downloadReceipt(c.callId)"
+                      class="text-xs text-purple-600 hover:text-purple-700 underline whitespace-nowrap">
+                      Descargar recibo
+                    </button>
+                  </template>
                   <RouterLink :to="`/calls/${c.callId}`"
                     class="text-xs text-red-600 hover:text-red-700 underline font-medium whitespace-nowrap">
                     Ver detalle →
@@ -140,6 +158,7 @@ const calls = ref([])
 const addressFilter = ref("")
 const statusFilter = ref("all")
 const cfpEnsMap = reactive(new Map())
+const userProposalsMap = reactive(new Map())
 
 const filtered = computed(() => {
   return calls.value.filter(c => {
@@ -200,6 +219,21 @@ function formatDate(isoString) {
   })
 }
 
+async function downloadReceipt(callId) {
+  try {
+    const res = await axios.get(`${apiUrl}/calls/${callId}/receipt/${blockchain.account}`)
+    const blob = new Blob([JSON.stringify(res.data, null, 2)], { type: "application/json" })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement("a")
+    a.href = url
+    a.download = `recibo-${callId.slice(0, 10)}.json`
+    a.click()
+    URL.revokeObjectURL(url)
+  } catch {
+    alert("Error al descargar el recibo")
+  }
+}
+
 onMounted(async () => {
   try {
     const res = await axios.get(`${apiUrl}/calls`)
@@ -238,6 +272,18 @@ onMounted(async () => {
           } catch { /* empty */ }
         }))
       } catch { /* empty */ }
+    }
+
+    if (blockchain.account) {
+      const guaranteeCalls = calls.value.filter(c => c.guaranteeAmount && c.guaranteeAmount !== '0')
+      await Promise.all(guaranteeCalls.map(async (c) => {
+        try {
+          const res = await axios.get(`${apiUrl}/calls/${c.callId}/check-proposal/${blockchain.account}`)
+          if (res.data.hasProposal) {
+            userProposalsMap.set(c.callId, res.data)
+          }
+        } catch { /* empty */ }
+      }))
     }
 
     for (const c of calls.value) {
