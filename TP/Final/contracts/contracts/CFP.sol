@@ -1,6 +1,8 @@
 //SPDX-License-Identifier: MIT
 pragma solidity ^0.8.19;
 
+import "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+
 contract CFP {
     // Evento que se emite cuando alguien registra una propuesta
     event ProposalRegistered(
@@ -14,6 +16,9 @@ contract CFP {
         address sender,
         uint256 blockNumber
     );
+
+    event CallFinalized(address indexed creator, bytes32 callId);
+    event RefundClaimed(address indexed proposer, uint256 amount);
 
     // Estructura que representa una propuesta
     struct ProposalData {
@@ -38,6 +43,13 @@ contract CFP {
     uint256 closingTime_;
     bytes32 callId_;
     address creator_;
+
+    // Garantía de oferta (ERC-20)
+    IERC20 public token;
+    uint256 public guaranteeAmount;
+    bool public finalized;
+    mapping(address => bool) public refundable;
+    mapping(address => bool) public hasClaimed;
 
     // Devuelve los datos asociados con una propuesta
     function proposalData(
@@ -99,8 +111,10 @@ contract CFP {
     /** Construye un llamado con un identificador y un tiempo de cierre.
      *  Si el `timestamp` del bloque actual es mayor o igual al tiempo de cierre especificado,
      *  revierte con el mensaje "El cierre de la convocatoria no puede estar en el pasado".
+     *  `_token`: dirección del contrato ERC-20 (address(0) si no hay garantía)
+     *  `_guaranteeAmount`: monto de garantía en tokens (0 si no hay garantía)
      */
-    constructor(bytes32 _callId, uint256 _closingTime) {
+    constructor(bytes32 _callId, uint256 _closingTime, address _token, uint256 _guaranteeAmount) {
         require(
             _closingTime > block.timestamp,
             "El cierre de la convocatoria no puede estar en el pasado"
@@ -109,6 +123,12 @@ contract CFP {
         callId_ = _callId;
         closingTime_ = _closingTime;
         creator_ = msg.sender;
+
+        if (_guaranteeAmount > 0) {
+            require(_token != address(0), "Se requiere direccion del token");
+            token = IERC20(_token);
+            guaranteeAmount = _guaranteeAmount;
+        }
     }
 
     // Devuelve la cantidad de propuestas presentadas
@@ -196,5 +216,79 @@ contract CFP {
         );
         deliverablesList.push(proposal);
         emit DeliveryRegistered(proposal, msg.sender, block.number);
+    }
+
+    // ----- GARANTÍA DE OFERTA -----
+
+    function hasGuarantee() public view returns (bool) {
+        return guaranteeAmount > 0;
+    }
+
+    /** Registra una propuesta con garantía de oferta.
+     *  Transfiere `guaranteeAmount` tokens del oferente al contrato CFP
+     *  mediante el patrón approve/transferFrom.
+     *  Solo funciona si el llamado tiene garantía (> 0).
+     */
+    function submitProposalWithGuarantee(
+        bytes32 proposal
+    ) public beforeClosingTime proposalNotRegistered(proposal) {
+        require(guaranteeAmount > 0, unicode"Este llamado no requiere garantía");
+
+        proposalsMapping[proposal] = ProposalData(
+            msg.sender,
+            block.number,
+            block.timestamp
+        );
+        proposalsList.push(proposal);
+        emit ProposalRegistered(proposal, msg.sender, block.number);
+    }
+
+    /** Transfiere tokens de garantía desde el oferente al contrato CFP.
+     *  El oferente debe haber llamado approve(cfpAddress, amount) previamente.
+     *  Esta función es llamada por el oferente desde su wallet.
+     */
+    function depositGuarantee(address proposer) public {
+        require(guaranteeAmount > 0, unicode"Este llamado no requiere garantía");
+        require(
+            token.transferFrom(proposer, address(this), guaranteeAmount),
+            unicode"Transferencia de garantía fallida"
+        );
+    }
+
+    /** Finaliza el llamado y establece quiénes tienen derecho a devolución.
+     *  Solo puede ser invocada por el creador después del tiempo de cierre.
+     */
+    function finalize(
+        address[] calldata refundableProposers
+    ) public afterClosingTime {
+        require(msg.sender == creator_, "Solo el creador puede finalizar");
+        require(!finalized, "Ya fue finalizado");
+
+        for (uint256 i = 0; i < refundableProposers.length; i++) {
+            refundable[refundableProposers[i]] = true;
+        }
+        finalized = true;
+        emit CallFinalized(msg.sender, callId_);
+    }
+
+    /** Permite a un oferente con derecho a devolución retirar sus tokens.
+     *  Mecanismo pull: el oferente ejecuta esta función para recibir sus tokens.
+     */
+    function claimRefund() public {
+        require(finalized, unicode"El llamado no ha sido finalizado");
+        require(refundable[msg.sender], unicode"No tienes derecho a devolución");
+        require(!hasClaimed[msg.sender], unicode"Ya reclamaste la devolución");
+
+        hasClaimed[msg.sender] = true;
+        require(
+            token.transfer(msg.sender, guaranteeAmount),
+            unicode"Transferencia de devolución fallida"
+        );
+        emit RefundClaimed(msg.sender, guaranteeAmount);
+    }
+
+    /** Devuelve el total de propuestas registradas. */
+    function totalProposals() public view returns (uint256) {
+        return proposalsList.length;
     }
 }

@@ -11,15 +11,13 @@ import * as deliveryRepository from "../database/repository/deliveryRepository.j
 import { ERROR_REGISTRY } from "../utils/errors.js";
 import { domain, factoryContract, wallet } from "../api.js";
 import { verifyMerkleProofManual } from "../utils/merkel.js";
-import { batchReverseResolve } from "../utils/ens.js";
+import { batchReverseResolve, reverseResolve } from "../utils/ens.js";
 
 const UPLOADS_DIR = path.resolve("uploads");
 
 const storage = multer.diskStorage({
   destination: async (req, file, cb) => {
-    const callId = req.params.callId;
-    const proposalId = req.body.proposalId;
-    const dir = path.join(UPLOADS_DIR, callId, proposalId);
+    const dir = path.join(UPLOADS_DIR, "tmp", String(Date.now()));
     await mkdir(dir, { recursive: true });
     cb(null, dir);
   },
@@ -170,10 +168,19 @@ export async function callId(req, res) {
         description: call.description,
         status: call.status,
       });
-    } else if (call.status === "created") {
+    } else {
       const callData = await factoryContract.calls(callId);
       const { reverseResolve } = await import("../utils/ens.js");
       const creatorName = await reverseResolve(callData.creator);
+      let guaranteeAmount = "0";
+      let tokenAddress = null;
+      try {
+        const cfpContract = new ethers.Contract(callData.cfp, cfpABI, wallet);
+        const ga = await cfpContract.guaranteeAmount();
+        guaranteeAmount = ga.toString();
+        const tk = await cfpContract.token();
+        if (tk !== ethers.ZeroAddress) tokenAddress = tk;
+      } catch { /* empty */ }
       return res.status(200).json({
         title: call.title,
         description: call.description,
@@ -181,6 +188,8 @@ export async function callId(req, res) {
         creator: callData.creator,
         creatorName: creatorName || null,
         cfp: callData.cfp,
+        guaranteeAmount,
+        tokenAddress,
       });
     }
   } catch (error) {
@@ -411,12 +420,18 @@ export async function callsGetAll(req, res) {
       const callData = await factoryContract.calls(callId);
       if (callData.creator === ethers.ZeroAddress) return;
       let closingTime = null;
+      let guaranteeAmount = "0";
+      let tokenAddress = null;
       try {
         const cfpContract = new ethers.Contract(callData.cfp, cfpABI, wallet);
         const ct = await cfpContract.closingTime();
         closingTime = new Date(Number(ct) * 1000).toISOString();
+        const ga = await cfpContract.guaranteeAmount();
+        guaranteeAmount = ga.toString();
+        const tk = await cfpContract.token();
+        if (tk !== ethers.ZeroAddress) tokenAddress = tk;
       } catch { /* empty */ }
-      onchainCalls.push({ callId, creator: callData.creator, cfp: callData.cfp, closingTime });
+      onchainCalls.push({ callId, creator: callData.creator, cfp: callData.cfp, closingTime, guaranteeAmount, tokenAddress });
     };
 
     // 1. Iterar creadores autorizados en la blockchain
@@ -457,6 +472,8 @@ export async function callsGetAll(req, res) {
       creator: c.creator,
       cfp: c.cfp,
       closingTime: c.closingTime,
+      guaranteeAmount: c.guaranteeAmount || "0",
+      tokenAddress: c.tokenAddress || null,
     }));
 
     // Enriquecer con nombres ENS
@@ -548,12 +565,18 @@ export async function getMyCalls(req, res) {
     const callData = await factoryContract.calls(callId);
     if (callData.creator === ethers.ZeroAddress) return;
     let closingTime = null;
+    let guaranteeAmount = "0";
+    let tokenAddress = null;
     try {
       const cfpContract = new ethers.Contract(callData.cfp, cfpABI, wallet);
       const ct = await cfpContract.closingTime();
       closingTime = new Date(Number(ct) * 1000).toISOString();
+      const ga = await cfpContract.guaranteeAmount();
+      guaranteeAmount = ga.toString();
+      const tk = await cfpContract.token();
+      if (tk !== ethers.ZeroAddress) tokenAddress = tk;
     } catch { /* empty */ }
-    onchainCalls.push({ callId, creator: callData.creator, cfp: callData.cfp, closingTime, status: "created" });
+    onchainCalls.push({ callId, creator: callData.creator, cfp: callData.cfp, closingTime, status: "created", guaranteeAmount, tokenAddress });
   };
 
   try {
@@ -597,6 +620,8 @@ export async function getMyCalls(req, res) {
         creator: c.creator,
         cfp: c.cfp,
         closingTime: c.closingTime,
+        guaranteeAmount: c.guaranteeAmount || "0",
+        tokenAddress: c.tokenAddress || null,
       })),
     ];
 
@@ -616,10 +641,10 @@ export async function getMyCalls(req, res) {
 
 export async function deliverPostClose(req, res) {
   const { callId } = req.params;
-  const receiptJson = req.body.receipt;
-  const uploadedFiles = req.files;
+  const receiptFile = req.files?.receipt?.[0];
+  const uploadedFiles = req.files?.files;
 
-  if (!receiptJson) {
+  if (!receiptFile) {
     return res.status(ERROR_REGISTRY["MISSING_FIELD"].status).json({
       id: "MISSING_FIELD",
       message: "Campo requerido ausente: receipt",
@@ -628,9 +653,12 @@ export async function deliverPostClose(req, res) {
 
   let receipt;
   try {
+    const receiptJson = fs.readFileSync(receiptFile.path, "utf8");
     receipt = JSON.parse(receiptJson);
   } catch {
     return res.status(400).json({ id: "INVALID_PROPOSAL", message: "Recibo JSON inválido" });
+  } finally {
+    try { fs.unlinkSync(receiptFile.path); } catch {}
   }
 
   if (!receipt.proposalId || !receipt.callId || !receipt.proof || !receipt.data) {
@@ -653,6 +681,14 @@ export async function deliverPostClose(req, res) {
       return res.status(ERROR_REGISTRY["CALL_OPEN"].status).json({
         id: "CALL_OPEN",
         message: ERROR_REGISTRY["CALL_OPEN"].message,
+      });
+    }
+
+    const isFinalized = await cfpContract.finalized();
+    if (isFinalized) {
+      return res.status(400).json({
+        id: "CALL_FINALIZED",
+        message: "El llamado ya fue finalizado. No es posible entregar archivos.",
       });
     }
 
@@ -700,15 +736,15 @@ export async function deliverPostClose(req, res) {
       uploadedHashMap[file.originalname] = fileHash;
 
       // Check that this file hash exists in the receipt data
-      const receiptFile = (receipt.data.files || []).find(f => f.name === file.originalname);
-      if (!receiptFile) {
+      const receiptFileEntry = (receipt.data.files || []).find(f => f.name === file.originalname);
+      if (!receiptFileEntry) {
         return res.status(ERROR_REGISTRY["DELIVERY_INTEGRITY_FAILED"].status).json({
           id: "DELIVERY_INTEGRITY_FAILED",
           message: `Archivo "${file.originalname}" no está en el recibo`,
         });
       }
 
-      if (receiptFile.hash.toLowerCase() !== fileHash.toLowerCase()) {
+      if (receiptFileEntry.hash.toLowerCase() !== fileHash.toLowerCase()) {
         // Clean up uploaded file
         fs.unlinkSync(file.path);
         return res.status(ERROR_REGISTRY["DELIVERY_INTEGRITY_FAILED"].status).json({
@@ -732,15 +768,33 @@ export async function deliverPostClose(req, res) {
     const tx = await cfpContract.registerDelivery(receipt.proposalId);
     const txReceipt = await tx.wait();
 
-    // Store file records in DB
+    // Resolve ENS for file storage paths
+    const callEnsName = await reverseResolve(callData.cfp) || callId;
+    const proposalOnChain = await cfpContract.proposalData(receipt.proposalId);
+    const proposerEnsName = await reverseResolve(proposalOnChain.sender) || proposalOnChain.sender;
+
+    // Store files in ENS-based directory structure
+    const safeCallEns = callEnsName.replace(/\./g, "_");
+    const safeProposerEns = proposerEnsName.replace(/\./g, "_");
+    const finalDir = path.join(UPLOADS_DIR, safeCallEns, safeProposerEns);
+    const docsDir = path.join(finalDir, "documentos");
+    await mkdir(docsDir, { recursive: true });
+
+    // Save receipt JSON
+    const receiptPath = path.join(finalDir, "recibo.json");
+    fs.writeFileSync(receiptPath, JSON.stringify(receipt, null, 2));
+
+    // Move delivery files from temp to final location
     for (const file of uploadedFiles || []) {
+      const destPath = path.join(docsDir, file.originalname);
+      await fs.promises.rename(file.path, destPath);
       await deliveryRepository.insertDeliveredFileDb(
         db,
         callId,
         receipt.proposalId,
         file.originalname,
         uploadedHashMap[file.originalname],
-        file.path,
+        destPath,
         file.size,
       );
     }
@@ -764,6 +818,8 @@ export async function deliverPostClose(req, res) {
       timestamp: new Date().toISOString(),
       callId,
       proposalId: receipt.proposalId,
+      callEnsName,
+      proposerEnsName,
       txHash: tx.hash,
       blockNumber: txReceipt?.blockNumber ?? null,
       files: (uploadedFiles || []).map(f => ({
@@ -855,6 +911,23 @@ export async function getCallProposalsForDelivery(req, res) {
       });
     }
     res.status(200).json(proposals);
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ id: "INTERNAL_ERROR", message: "Error interno" });
+  }
+}
+
+export async function callStatus(req, res) {
+  const { callId } = req.params;
+  try {
+    const callData = await factoryContract.calls(callId);
+    if (callData.creator === ethers.ZeroAddress) {
+      return res.status(404).json({ id: "CALLID_NOT_FOUND", message: "El llamado no existe" });
+    }
+    const cfpContract = new ethers.Contract(callData.cfp, cfpABI, wallet);
+    const finalized = await cfpContract.finalized();
+    const guaranteeAmount = await cfpContract.guaranteeAmount();
+    res.status(200).json({ finalized, hasGuarantee: guaranteeAmount > 0n });
   } catch (error) {
     console.error(error);
     res.status(500).json({ id: "INTERNAL_ERROR", message: "Error interno" });

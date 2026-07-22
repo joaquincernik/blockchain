@@ -53,8 +53,9 @@ async function configurarTablas(db) {
       callId TEXT PRIMARY KEY,
       title TEXT ,
       description TEXT,
-      status TEXT NOT NULL CHECK(status IN ('pending', 'created')),
-      cfp TEXT -- Aquí guardaremos la dirección del contrato cuando se despliegue (event listener)
+      status TEXT NOT NULL CHECK(status IN ('pending', 'created', 'closed', 'finished')),
+      cfp TEXT,
+      closingTime INTEGER
     );
   `);
   await db.exec(`
@@ -79,7 +80,7 @@ async function configurarTablas(db) {
       title TEXT NOT NULL,
       description TEXT NOT NULL,
       proof TEXT NOT NULL, -- Guardaremos el objeto JSON completo de las pruebas como TEXT
-      status TEXT NOT NULL CHECK(status IN ('open', 'closed')),
+      status TEXT NOT NULL CHECK(status IN ('open', 'closed', 'finished')),
       FOREIGN KEY(callId) REFERENCES calls(callId)
     );
   `);
@@ -97,6 +98,11 @@ async function configurarTablas(db) {
     );
   `);
   console.log("Tablas listas.");
+
+  // Migraciones para DBs existentes
+  try {
+    await db.exec(`ALTER TABLE calls ADD COLUMN closingTime INTEGER`);
+  } catch { /* columna ya existe */ }
 }
 
 

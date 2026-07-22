@@ -27,3 +27,10 @@ export async function insertProposalsDb(
     JSON.stringify(proof), // Guardamos el JSON de las pruebas como texto
   ]);
 }
+
+export async function updateProposalsStatusByCallIdDb(db, callId, status) {
+  await db.run(
+    `UPDATE proposals SET status = ? WHERE callId = ?`,
+    [status, callId],
+  );
+}

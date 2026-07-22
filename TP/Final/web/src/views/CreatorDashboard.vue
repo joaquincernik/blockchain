@@ -55,30 +55,71 @@
           <table class="w-full text-sm text-left">
             <thead class="text-gray-500 uppercase text-xs border-b border-gray-200">
               <tr>
-                <th class="px-4 py-3 font-medium">Nombre ENS</th>
-                <th class="px-4 py-3 font-medium">Dirección CFP</th>
+                <th class="px-4 py-3 font-medium">ENS</th>
                 <th class="px-4 py-3 font-medium">Título</th>
-                <th class="px-4 py-3 font-medium">Descripción</th>
+                <th class="px-4 py-3 font-medium">Garantía</th>
+                <th class="px-4 py-3 font-medium text-right">Propuestas</th>
                 <th class="px-4 py-3 font-medium">Cierre</th>
                 <th class="px-4 py-3 font-medium">Estado</th>
+                <th class="px-4 py-3 font-medium">Acciones</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-gray-100">
-              <tr v-for="c in createdCalls" :key="c.callId" :class="['hover:bg-gray-50', { 'opacity-40 cursor-not-allowed': !c.title }]">
-                <td class="px-4 py-3 text-gray-700 text-sm">{{ c.ensName || '—' }}</td>
-                <td class="px-4 py-3 font-mono text-gray-700 text-xs">{{ c.cfp || '—' }}</td>
-                <td class="px-4 py-3 text-gray-700 max-w-[200px] truncate font-medium">{{ c.title || 'Llamado sin completar' }}</td>
-                <td class="px-4 py-3 text-gray-500 max-w-[250px] truncate">{{ c.description || '—' }}</td>
-                <td class="px-4 py-3 text-gray-500 text-xs whitespace-nowrap">{{ c.closingTime || '—' }}</td>
+              <tr v-for="c in createdCalls" :key="c.callId"
+                :class="['hover:bg-gray-50', { 'opacity-40': !c.title }]">
+                <td class="px-4 py-3 text-gray-700 text-sm whitespace-nowrap">{{ c.ensName || '—' }}</td>
+                <td class="px-4 py-3 text-gray-700 max-w-[200px] truncate font-medium">{{ c.title || 'Sin título' }}</td>
                 <td class="px-4 py-3">
-                  <span v-if="c.status === 'created' && c.title"
+                  <span v-if="c.isGuarantee"
+                    class="inline-block px-2 py-0.5 text-xs font-medium rounded-full bg-amber-100 text-amber-700">
+                    {{ c.guaranteeDisplay }} CFPT
+                  </span>
+                  <span v-else class="text-xs text-gray-400">Sin garantía</span>
+                </td>
+                <td class="px-4 py-3 text-right">
+                  <span class="text-sm text-gray-700">{{ c.proposalCount }}</span>
+                </td>
+                <td class="px-4 py-3 text-gray-500 text-xs whitespace-nowrap">{{ c.closingTimeDisplay || '—' }}</td>
+                <td class="px-4 py-3">
+                  <span v-if="!c.title"
+                    class="inline-block px-2 py-0.5 text-xs font-medium rounded-full bg-gray-100 text-gray-500">
+                    Borrador
+                  </span>
+                  <span v-else-if="c.status === 'open'"
                     class="inline-block px-2 py-0.5 text-xs font-medium rounded-full bg-green-100 text-green-700">
-                    Creado
+                    Abierto
+                  </span>
+                  <span v-else-if="c.status === 'closed'"
+                    class="inline-block px-2 py-0.5 text-xs font-medium rounded-full bg-amber-100 text-amber-700">
+                    Cerrado
+                  </span>
+                  <span v-else-if="c.status === 'finalized'"
+                    class="inline-block px-2 py-0.5 text-xs font-medium rounded-full bg-blue-100 text-blue-700">
+                    Finalizado
                   </span>
                   <span v-else
-                    class="inline-block px-2 py-0.5 text-xs font-medium rounded-full bg-yellow-100 text-yellow-700">
-                    Pendiente
+                    class="inline-block px-2 py-0.5 text-xs font-medium rounded-full bg-gray-100 text-gray-500">
+                    —
                   </span>
+                </td>
+                <td class="px-4 py-3">
+                  <div class="flex items-center gap-3">
+                    <RouterLink v-if="c.title"
+                      :to="`/calls/${c.callId}`"
+                      class="text-xs text-gray-500 hover:text-gray-700 underline">
+                      Ver
+                    </RouterLink>
+                    <RouterLink v-if="c.isGuarantee && c.status === 'closed' && c.title"
+                      :to="`/finalize/${c.callId}`"
+                      class="text-xs text-red-600 hover:text-red-700 underline font-medium">
+                      Finalizar
+                    </RouterLink>
+                    <RouterLink v-if="c.isGuarantee && c.status === 'finalized'"
+                      :to="`/refund/${c.callId}`"
+                      class="text-xs text-blue-600 hover:text-blue-700 underline">
+                      Reembolsos
+                    </RouterLink>
+                  </div>
                 </td>
               </tr>
             </tbody>
@@ -111,6 +152,35 @@ const { ensNameFor } = useEnsDisplay()
 const error = ref(null)
 const createdCalls = ref([])
 
+function formatTokens(wei) {
+  try {
+    const val = BigInt(wei)
+    if (val === 0n) return "0"
+    return ethers.formatEther(val)
+  } catch {
+    return wei
+  }
+}
+
+function formatDate(timestamp) {
+  const date = new Date(Number(timestamp) * 1000)
+  return date.toLocaleDateString("es-AR", {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  })
+}
+
+function computeStatus(closingTimeTs, isFinalized, hasTitle) {
+  if (!hasTitle) return "draft"
+  const now = Math.floor(Date.now() / 1000)
+  if (isFinalized) return "finalized"
+  if (Number(closingTimeTs) <= now) return "closed"
+  return "open"
+}
+
 watch(() => blockchain.account, async () => {
   if (blockchain.account) await loadCreatedCalls()
 }, { immediate: true })
@@ -134,50 +204,64 @@ async function loadCreatedCalls() {
     for (let i = count - 1; i >= 0; i--) {
       const callId = await c.createdBy(blockchain.account, i)
       let title = ""
-      let description = ""
-      let closingTime = ""
-      let dbStatus = ""
       let cfpAddress = ""
 
       try {
         const res = await axios.get(`${contract.apiUrl}/calls/${callId}`)
         title = res.data.title || ""
-        description = res.data.description || ""
-        dbStatus = res.data.status || ""
         cfpAddress = res.data.cfp || ""
       } catch {
         title = ""
-        description = ""
-        dbStatus = ""
         cfpAddress = ""
       }
 
-      if (dbStatus === "created") {
+      let closingTimeTs = 0n
+      let guaranteeAmount = "0"
+      let isFinalized = false
+      let proposalCount = 0
+
+      if (cfpAddress) {
         try {
-          const ctRes = await axios.get(`${contract.apiUrl}/closing-time/${callId}`)
-          const date = new Date(ctRes.data.closingTime)
-          closingTime = date.toLocaleDateString("es-AR", {
-            year: "numeric",
-            month: "short",
-            day: "numeric",
-            hour: "2-digit",
-            minute: "2-digit",
-          })
-        } catch {
-          closingTime = ""
-        }
+          const cfpAbi = [
+            "function closingTime() view returns (uint256)",
+            "function guaranteeAmount() view returns (uint256)",
+            "function finalized() view returns (bool)",
+            "function proposalCount() view returns (uint256)",
+          ]
+          const cfp = new ethers.Contract(cfpAddress, cfpAbi, provider)
+          closingTimeTs = await cfp.closingTime()
+          guaranteeAmount = (await cfp.guaranteeAmount()).toString()
+          isFinalized = await cfp.finalized()
+          proposalCount = Number(await cfp.proposalCount())
+        } catch { /* empty */ }
       }
+
+      const isGuarantee = BigInt(guaranteeAmount) > 0n
+      const hasTitle = !!title
+      const status = computeStatus(closingTimeTs, isFinalized, hasTitle)
 
       let ensName = ""
       if (cfpAddress) {
         ensName = await ensNameFor(cfpAddress) || ""
       }
 
-      calls.push({ callId, title, description, closingTime, status: dbStatus || "created", cfp: cfpAddress, ensName })
+      calls.push({
+        callId,
+        title,
+        cfpAddress,
+        ensName,
+        guaranteeAmount,
+        guaranteeDisplay: formatTokens(guaranteeAmount),
+        isGuarantee,
+        closingTimeDisplay: closingTimeTs > 0n ? formatDate(closingTimeTs) : "—",
+        proposalCount,
+        status,
+      })
     }
 
     createdCalls.value = calls
   } catch {
+    /* empty */
   }
 }
 </script>

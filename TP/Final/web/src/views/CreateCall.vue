@@ -121,6 +121,26 @@
           class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-red-500 focus:border-red-500" />
       </div>
 
+      <div class="border-t border-gray-200 pt-4">
+        <label class="flex items-center gap-3 cursor-pointer">
+          <input type="checkbox" v-model="requiresGuarantee"
+            class="w-4 h-4 text-red-600 border-gray-300 rounded focus:ring-red-500" />
+          <span class="text-sm font-medium text-gray-700">Requiere garantía de oferta</span>
+        </label>
+        <p class="text-xs text-gray-400 mt-1 ml-7">Los oferentes deberán depositar tokens como garantía al presentar propuesta.</p>
+
+        <div v-if="requiresGuarantee" class="mt-3 ml-7 space-y-2">
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">Monto de garantía (tokens)</label>
+            <input v-model="guaranteeAmountInput" type="number" step="1" min="1" placeholder="10"
+              class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-red-500 focus:border-red-500" />
+          </div>
+          <p v-if="guaranteeAmountInput && Number(guaranteeAmountInput) > 0" class="text-xs text-gray-500">
+            Equivalente a {{ estimatedEthCost }} ETH (a {{ formatPrice(tokenStore.price) }} ETH/token)
+          </p>
+        </div>
+      </div>
+
       <button @click="handleCreateCall"
         :disabled="!callTitle.trim() || !callDescription.trim() || !callEnsName.trim() || !callNameAvailable || creating"
         class="px-6 py-2 bg-red-600 text-white text-sm rounded-lg hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors">
@@ -141,6 +161,7 @@ import { useContractStore } from "../stores/contract"
 import { useRoleStore } from "../stores/role"
 import { useRegistrationStore } from "../stores/registration"
 import { useEnsStore } from "../stores/ens"
+import { useTokenStore } from "../stores/token"
 
 const blockchain = useBlockchainStore()
 const contract = useContractStore()
@@ -148,6 +169,7 @@ const { account } = storeToRefs(blockchain)
 const { role } = storeToRefs(useRoleStore())
 const registration = useRegistrationStore()
 const ens = useEnsStore()
+const tokenStore = useTokenStore()
 
 const callTitle = ref("")
 const callDescription = ref("")
@@ -160,6 +182,26 @@ const createSuccess = ref(false)
 const temporalCalls = ref([])
 const temporalCheckDone = ref(false)
 const selectedTemporal = ref(null)
+
+const requiresGuarantee = ref(false)
+const guaranteeAmountInput = ref("")
+
+watch(requiresGuarantee, async (val) => {
+  if (val && !tokenStore.price) {
+    try { await tokenStore.fetchPrice() } catch { /* empty */ }
+  }
+})
+
+const estimatedEthCost = computed(() => {
+  if (!guaranteeAmountInput.value || !tokenStore.price) return "0"
+  const amount = ethers.parseEther(String(guaranteeAmountInput.value))
+  const cost = amount * tokenStore.price / ethers.parseEther("1")
+  return ethers.formatEther(cost)
+})
+
+function formatPrice(wei) {
+  return ethers.formatEther(wei)
+}
 
 const openTemporals = computed(() =>
   temporalCalls.value.filter(tc => tc.closingTimestamp * 1000 > Date.now()),
@@ -237,7 +279,10 @@ async function handleCreateCall() {
     ens.txStep = "TX 2/5: Creando llamado en la blockchain..."
     ens.txCurrent = 2
     const c = new ethers.Contract(contract.factoryAddress, contract.factoryABI, blockchain.signer)
-    const tx = await c.create(callId, closingTimestamp)
+
+    const tokenAddr = requiresGuarantee.value && contract.tokenAddress ? contract.tokenAddress : ethers.ZeroAddress
+    const guaranteeAmt = requiresGuarantee.value && guaranteeAmountInput.value ? ethers.parseEther(String(guaranteeAmountInput.value)) : 0
+    const tx = await c.create(callId, closingTimestamp, tokenAddr, guaranteeAmt)
     await tx.wait()
 
     // 3. Obtener dirección del CFP desplegado

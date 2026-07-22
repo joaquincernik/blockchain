@@ -78,3 +78,35 @@ export async function getCallsTemporalDb(db, creator) {
 export async function deleteCallTemporalDb(db, callId) {
   await db.run(`DELETE FROM calls_temporal WHERE callId = ?`, [callId]);
 }
+
+export async function updateCallsStatusWithClosingTimeDb(db, callId, closingTime) {
+  const existing = await getCallsDb(db, callId);
+  if (existing) {
+    await db.run(
+      `UPDATE calls SET status = 'created', closingTime = ? WHERE callId = ?`,
+      [closingTime, callId],
+    );
+  } else {
+    await db.run(
+      `INSERT INTO calls (callId, status, closingTime) VALUES (?, 'created', ?)`,
+      [callId, closingTime],
+    );
+  }
+}
+
+export async function updateCallStatusDb(db, callId, status) {
+  await db.run(`UPDATE calls SET status = ? WHERE callId = ?`, [status, callId]);
+}
+
+export async function getOpenCallsPastClosingTimeDb(db) {
+  return await db.all(
+    `SELECT * FROM calls WHERE status = 'created' AND closingTime IS NOT NULL AND closingTime <= ?`,
+    [Math.floor(Date.now() / 1000)],
+  );
+}
+
+export async function getClosedCallsByCreatorDb(db, creator) {
+  return await db.all(
+    `SELECT * FROM calls WHERE status = 'closed'`,
+  );
+}

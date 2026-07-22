@@ -140,11 +140,13 @@ import { storeToRefs } from "pinia"
 import { useBlockchainStore } from "../stores/blockchain"
 import { useContractStore } from "../stores/contract"
 import { useRoleStore } from "../stores/role"
+import { useEnsDisplay } from "../composables/useEnsDisplay"
 
 const blockchain = useBlockchainStore()
 const contract = useContractStore()
 const { account } = storeToRefs(blockchain)
 const { role } = storeToRefs(useRoleStore())
+const { ensNameFor } = useEnsDisplay()
 
 const adminAddress = ref("")
 const adminEnsName = ref(null)
@@ -219,7 +221,8 @@ async function handleAction(address, operation) {
       signature,
     })
 
-    success.value = `Operación "${operation}" completada para ${address}`
+    const ensName = await ensNameFor(address)
+    success.value = `Operación "${operation}" completada para ${ensName || address.slice(0, 6) + "…" + address.slice(-4)}`
     await loadData()
   } catch (err) {
     if (err.code === "ACTION_REJECTED" || err.code === 4001) {

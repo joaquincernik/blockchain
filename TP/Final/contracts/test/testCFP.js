@@ -24,7 +24,7 @@ describe("Call for Proposals", function () {
       const latestBlock = await ethers.provider.getBlock("latest");
       closingTime = latestBlock.timestamp + 100;
       const CFP = await ethers.getContractFactory("CFP");
-      cfp = await CFP.deploy(callId, BigInt(closingTime));
+      cfp = await CFP.deploy(callId, BigInt(closingTime), ethers.ZeroAddress, 0n);
     });
 
     it("no debe haber propuestas", async () => {
@@ -49,7 +49,7 @@ describe("Call for Proposals", function () {
       const currentBlock = await ethers.provider.getBlock("latest");
       const CFP = await ethers.getContractFactory("CFP");
       await expect(
-        CFP.deploy(gen.next(), BigInt(currentBlock.timestamp))
+        CFP.deploy(gen.next(), BigInt(currentBlock.timestamp), ethers.ZeroAddress, 0n)
       ).to.be.revertedWith(
         "El cierre de la convocatoria no puede estar en el pasado"
       );
@@ -68,7 +68,7 @@ describe("Call for Proposals", function () {
       initialBlock = await ethers.provider.getBlock("latest");
       closingTime = initialBlock.timestamp + 100;
       const CFP = await ethers.getContractFactory("CFP");
-      cfp = await CFP.deploy(gen.get(0), BigInt(closingTime));
+      cfp = await CFP.deploy(gen.get(0), BigInt(closingTime), ethers.ZeroAddress, 0n);
       proposalCount = 5 + Math.trunc(Math.random() * 10);
       for (let i = 0; i < proposalCount; i++) {
         const proposal = gen.next();
@@ -195,7 +195,7 @@ describe("Call for Proposals", function () {
       const latestBlock = await ethers.provider.getBlock("latest");
       const closingTime = latestBlock.timestamp + 10;
       const CFP = await ethers.getContractFactory("CFP");
-      const cfp = await CFP.deploy(gen.next(), BigInt(closingTime));
+      const cfp = await CFP.deploy(gen.next(), BigInt(closingTime), ethers.ZeroAddress, 0n);
       await networkHelpers.time.increaseTo(closingTime + 1);
       await expect(cfp.registerProposal(gen.next())).to.be.revertedWith(
         "Convocatoria cerrada"

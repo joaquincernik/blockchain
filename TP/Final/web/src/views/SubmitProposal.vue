@@ -8,10 +8,47 @@
 
     <h1 class="text-2xl font-title font-bold text-gray-900 mb-6">Presentar Propuesta</h1>
 
-    <template v-if="!submitted">
-      <div class="bg-white border border-gray-200 rounded-lg p-6 max-w-lg space-y-4">
+    <div v-if="loadingCall" class="text-gray-500">Cargando información del llamado…</div>
+
+    <template v-else-if="!submitted">
+      <div v-if="hasGuarantee"
+        class="px-4 py-3 bg-amber-50 border border-amber-300 text-amber-900 text-sm rounded-lg mb-4">
+        <strong>Llamado con garantía</strong> — La presentación no es anónima. Se depositarán
+        {{ formatTokens(guaranteeAmount) }} tokens CFPT como garantía de oferta en el contrato del llamado.
+      </div>
+      <div v-else
+        class="px-4 py-3 bg-blue-50 border border-blue-200 text-blue-800 text-sm rounded-lg mb-4">
+        <strong>Llamado sin garantía</strong> — La presentación es anónima. Tu identidad no será revelada al creador del llamado.
+      </div>
+
+      <div v-if="hasGuarantee && !blockchain.account"
+        class="px-4 py-3 bg-yellow-50 border border-yellow-200 text-yellow-800 text-sm rounded-lg mb-4">
+        Conectá tu wallet de Metamask para presentar propuesta en este llamado.
+      </div>
+
+      <div v-if="userEnsChecked && !userHasEns"
+        class="px-4 py-3 bg-yellow-50 border border-yellow-200 text-yellow-800 text-sm rounded-lg mb-4">
+        Necesitás tener registrado un nombre ENS para presentar propuestas.
+        <RouterLink to="/register-ens" class="underline font-medium ml-1">Registrar ENS →</RouterLink>
+      </div>
+
+      <div v-if="hasGuarantee && blockchain.account && userHasEns" class="px-4 py-3 bg-amber-50 border border-amber-200 text-amber-800 text-sm rounded-lg mb-4">
+        <strong>Garantía:</strong> {{ formatTokens(guaranteeAmount) }} CFPT por propuesta.
+        Saldo: {{ formatTokens(tokenBalance) }} tokens.
+        <RouterLink v-if="tokenBalance < guaranteeAmount" to="/tokens"
+          class="text-amber-700 underline ml-1">Comprar tokens</RouterLink>
+      </div>
+
+      <div v-if="userEnsChecked && userHasEns" class="bg-white border border-gray-200 rounded-lg p-6 max-w-lg space-y-4">
         <div class="text-sm text-gray-500 mb-2">
-          Llamado: <span class="font-mono text-xs text-gray-700">{{ callId }}</span>
+          Llamado:
+          <span v-if="showCallAddress" class="font-mono text-xs text-gray-700">{{ cfpAddress }}</span>
+          <span v-else-if="callEnsName" class="font-semibold text-gray-800">{{ callEnsName }}</span>
+          <span v-else class="font-mono text-xs text-gray-700">{{ callId }}</span>
+          <button v-if="cfpAddress" @click="showCallAddress = !showCallAddress"
+            class="ml-2 text-xs text-gray-400 hover:text-gray-600 underline">
+            {{ showCallAddress ? 'ENS' : 'Address' }}
+          </button>
         </div>
 
         <div>
@@ -43,6 +80,10 @@
           </div>
         </div>
 
+        <div v-if="txStep" class="px-4 py-3 bg-blue-50 border border-blue-200 text-blue-700 text-sm rounded-lg">
+          {{ txStep }}
+        </div>
+
         <div v-if="submitError" class="px-4 py-3 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg">
           {{ submitError }}
         </div>
@@ -50,7 +91,7 @@
         <button @click="handleSubmit"
           :disabled="submitting || !canSubmit"
           class="px-6 py-2 bg-red-600 text-white text-sm rounded-lg hover:bg-red-700 disabled:opacity-50 transition-colors">
-          {{ submitting ? 'Enviando…' : 'Enviar propuesta' }}
+          {{ submitting ? 'Enviando…' : hasGuarantee ? 'Aprobar y enviar propuesta' : 'Enviar propuesta' }}
         </button>
       </div>
     </template>
@@ -67,11 +108,11 @@
         <div><span class="font-medium text-gray-700">Call ID:</span>
           <span class="font-mono text-xs text-gray-600 break-all">{{ receipt.callId }}</span>
         </div>
-        <div><span class="font-medium text-gray-700">Tx Hash:</span>
+        <div v-if="receipt.txHash"><span class="font-medium text-gray-700">Tx Hash:</span>
           <span class="font-mono text-xs text-gray-600 break-all">{{ receipt.txHash }}</span>
         </div>
-        <div><span class="font-medium text-gray-700">Bloque:</span>
-          <span class="text-gray-600">{{ receipt.blockNumber ?? '—' }}</span>
+        <div v-if="receipt.blockNumber"><span class="font-medium text-gray-700">Bloque:</span>
+          <span class="text-gray-600">{{ receipt.blockNumber }}</span>
         </div>
         <div><span class="font-medium text-gray-700">Timestamp:</span>
           <span class="text-gray-600">{{ receipt.timestamp }}</span>
@@ -81,7 +122,7 @@
         </div>
       </div>
 
-      <button @click="downloadReceipt"
+      <button v-if="receipt.txHash" @click="downloadReceipt"
         class="px-6 py-2 bg-gray-800 text-white text-sm rounded-lg hover:bg-gray-900 transition-colors">
         Descargar recibo
       </button>
@@ -95,13 +136,24 @@
 </template>
 
 <script setup>
-import { ref, computed } from "vue"
+import { ref, computed, onMounted } from "vue"
 import { useRoute } from "vue-router"
 import axios from "axios"
+import { ethers } from "ethers"
+import { storeToRefs } from "pinia"
 import { useContractStore } from "../stores/contract"
+import { useBlockchainStore } from "../stores/blockchain"
+import { useTokenStore } from "../stores/token"
+import { useEnsStore } from "../stores/ens"
 import { computeFileHash } from "../utils/proposal.js"
+import { useEnsDisplay } from "../composables/useEnsDisplay.js"
 
-const { apiUrl } = useContractStore()
+const contract = useContractStore()
+const { ensNameFor } = useEnsDisplay()
+const blockchain = useBlockchainStore()
+const { account } = storeToRefs(blockchain)
+const tokenStore = useTokenStore()
+const ensStore = useEnsStore()
 const route = useRoute()
 
 const callId = computed(() => route.params.callId)
@@ -114,12 +166,34 @@ const submitting = ref(false)
 const submitError = ref(null)
 const submitted = ref(false)
 const receipt = ref(null)
+const txStep = ref("")
+
+const loadingCall = ref(true)
+const hasGuarantee = ref(false)
+const guaranteeAmount = ref(0n)
+const cfpAddress = ref(null)
+const callEnsName = ref(null)
+const showCallAddress = ref(false)
+const tokenBalance = ref(0n)
+const userHasEns = ref(false)
+const userEnsChecked = ref(false)
 
 const canSubmit = computed(() => {
   if (!callId.value || !title.value.trim()) return false
+  if (files.value.length === 0) return false
   if (submitting.value) return false
+  if (!userHasEns.value) return false
+  if (hasGuarantee.value && !blockchain.account) return false
   return true
 })
+
+function formatTokens(wei) {
+  try {
+    return ethers.formatEther(BigInt(wei))
+  } catch {
+    return "0"
+  }
+}
 
 function onFilesChange() {
   const input = fileInput.value
@@ -138,6 +212,7 @@ async function handleSubmit() {
 
   submitting.value = true
   submitError.value = null
+  txStep.value = ""
 
   try {
     const fileHashes = []
@@ -154,41 +229,111 @@ async function handleSubmit() {
       f.hashing = false
     }
 
-    const res = await axios.post(`${apiUrl}/register-proposal`, {
-      callId: callId.value.toLowerCase(),
-      title: title.value.trim(),
-      description: description.value.trim() || "",
-      files: fileHashes,
-    })
+    if (hasGuarantee.value && blockchain.signer) {
+      await tokenStore.fetchBalance()
+      tokenBalance.value = tokenStore.balance
+      if (tokenBalance.value < guaranteeAmount.value) {
+        throw new Error("No tenés suficientes tokens para la garantía requerida. Comprá tokens primero.")
+      }
 
-    const data = res.data
-
-    receipt.value = {
-      version: "1",
-      timestamp: new Date().toISOString(),
-      callId: callId.value.toLowerCase(),
-      proposalId: data.proposalId,
-      txHash: data.txHash,
-      blockNumber: data.blockNumber,
-      data: {
+      txStep.value = "Construyendo Merkle tree..."
+      const merkleRes = await axios.post(`${contract.apiUrl}/build-proposal`, {
+        callId: callId.value.toLowerCase(),
         title: title.value.trim(),
-        description: description.value.trim(),
-        files: files.value.map(f => ({ name: f.name, hash: f.hash })),
-      },
-      proof: data.proof,
+        description: description.value.trim() || "",
+        files: fileHashes,
+      })
+      const proposalId = merkleRes.data.proposalId
+      const proof = merkleRes.data.proof
+
+      txStep.value = "TX 1/3: Aprobando tokens..."
+      await tokenStore.approve(cfpAddress.value, guaranteeAmount.value)
+
+      txStep.value = "TX 2/3: Depositing garantía..."
+      const cfpAbi = [
+        "function depositGuarantee(address proposer)",
+        "function submitProposalWithGuarantee(bytes32 proposal)"
+      ]
+      const cfp = new ethers.Contract(cfpAddress.value, cfpAbi, blockchain.signer)
+      const tx2 = await cfp.depositGuarantee(blockchain.account)
+      await tx2.wait()
+
+      txStep.value = "TX 3/3: Registrando propuesta..."
+      const tx3 = await cfp.submitProposalWithGuarantee(proposalId)
+      const receipt3 = await tx3.wait()
+
+      receipt.value = {
+        version: "1",
+        timestamp: new Date().toISOString(),
+        callId: callId.value.toLowerCase(),
+        proposalId,
+        txHash: receipt3.hash,
+        blockNumber: receipt3.blockNumber,
+        data: {
+          title: title.value.trim(),
+          description: description.value.trim(),
+          files: files.value.map(f => ({ name: f.name, hash: f.hash })),
+        },
+        proof,
+      }
+
+      try {
+        await axios.post(`${contract.apiUrl}/proposal-sync`, {
+          callId: callId.value.toLowerCase(),
+          proposalId,
+          title: title.value.trim(),
+          description: description.value.trim(),
+          files: files.value.map(f => ({ name: f.name, hash: f.hash })),
+        })
+      } catch { /* sync is best-effort */ }
+    } else {
+      const res = await axios.post(`${contract.apiUrl}/register-proposal`, {
+        callId: callId.value.toLowerCase(),
+        title: title.value.trim(),
+        description: description.value.trim() || "",
+        files: fileHashes,
+      })
+
+      const data = res.data
+      receipt.value = {
+        version: "1",
+        timestamp: new Date().toISOString(),
+        callId: callId.value.toLowerCase(),
+        proposalId: data.proposalId,
+        txHash: data.txHash,
+        blockNumber: data.blockNumber,
+        data: {
+          title: title.value.trim(),
+          description: description.value.trim(),
+          files: files.value.map(f => ({ name: f.name, hash: f.hash })),
+        },
+        proof: data.proof,
+      }
     }
 
     submitted.value = true
   } catch (err) {
-    if (err.response?.data?.message) {
+    if (err.code === "ACTION_REJECTED" || err.code === 4001) {
+      submitError.value = "Transacción rechazada en MetaMask"
+    } else if (err.response?.data?.message) {
       submitError.value = err.response.data.message
-    } else if (err.message) {
-      submitError.value = err.message
     } else {
-      submitError.value = "Error al registrar la propuesta"
+      const msg = err.reason || err.data?.message || err.message || ""
+      if (msg.includes("insufficient allowance") || msg.includes("transfer amount exceeds balance")) {
+        submitError.value = "Saldo de tokens insuficiente para la garantía. Comprá más tokens."
+      } else if (msg.includes("El llamado no existe")) {
+        submitError.value = "El llamado no existe en la blockchain."
+      } else if (msg.includes("Convocatoria cerrada")) {
+        submitError.value = "La convocatoria ya está cerrada."
+      } else if (msg.includes("Este llamado no requiere garantía")) {
+        submitError.value = "Este llamado no requiere garantía de oferta."
+      } else {
+        submitError.value = msg || "Error al registrar la propuesta"
+      }
     }
   } finally {
     submitting.value = false
+    txStep.value = ""
   }
 }
 
@@ -201,4 +346,35 @@ function downloadReceipt() {
   a.click()
   URL.revokeObjectURL(url)
 }
+
+onMounted(async () => {
+  try {
+    const res = await axios.get(`${contract.apiUrl}/calls/${callId.value}`)
+    const data = res.data
+    hasGuarantee.value = data.guaranteeAmount && data.guaranteeAmount !== "0"
+    if (hasGuarantee.value) {
+      guaranteeAmount.value = BigInt(data.guaranteeAmount)
+      cfpAddress.value = data.cfp
+      if (account.value) {
+        await tokenStore.fetchBalance()
+        tokenBalance.value = tokenStore.balance
+      }
+    } else {
+      cfpAddress.value = data.cfp
+    }
+    if (cfpAddress.value) {
+      callEnsName.value = await ensNameFor(cfpAddress.value)
+    }
+    if (account.value) {
+      await ensStore.fetchUserEnsName(account.value)
+      userHasEns.value = !!ensStore.userEnsName
+    }
+    userEnsChecked.value = true
+  } catch {
+    hasGuarantee.value = false
+    userEnsChecked.value = true
+  } finally {
+    loadingCall.value = false
+  }
+})
 </script>

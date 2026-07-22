@@ -39,11 +39,14 @@
                 <div class="min-w-0 flex-1">
                   <h4 class="text-sm font-semibold text-gray-900 truncate">{{ c.title }}</h4>
                   <p v-if="c.description" class="text-xs text-gray-500 mt-1 line-clamp-2">{{ c.description }}</p>
+                  <div class="flex items-center gap-2 mt-1 flex-wrap">
+                    <span v-if="c.guaranteeAmount && c.guaranteeAmount !== '0'"
+                      class="inline-block px-2 py-0.5 text-xs font-medium rounded-full bg-amber-100 text-amber-700">
+                      Garantía: {{ formatTokens(c.guaranteeAmount) }} tokens
+                    </span>
+                  </div>
                   <p v-if="c.cfp" class="text-xs text-gray-400 mt-1 font-mono">
                     ENS llamado: {{ cfpEnsMap.get(c.cfp.toLowerCase()) || shortAddress(c.cfp) }}
-                  </p>
-                  <p v-if="c.cfp" class="text-xs text-gray-400 mt-1 font-mono">
-                    Address llamado: {{ c.cfp }}
                   </p>
                   <p class="text-xs text-gray-300 mt-1 line-clamp-2">CallId: {{ c.callId }}</p>
                 </div>
@@ -77,18 +80,32 @@
                 <div class="min-w-0 flex-1">
                   <h4 class="text-sm font-semibold text-gray-700 truncate">{{ c.title }}</h4>
                   <p v-if="c.description" class="text-xs text-gray-400 mt-1 line-clamp-2">{{ c.description }}</p>
+                  <div class="flex items-center gap-2 mt-1 flex-wrap">
+                    <span v-if="c.guaranteeAmount && c.guaranteeAmount !== '0'"
+                      class="inline-block px-2 py-0.5 text-xs font-medium rounded-full bg-amber-100 text-amber-700">
+                      Garantía: {{ formatTokens(c.guaranteeAmount) }} tokens
+                    </span>
+                    <span v-if="c.finalized"
+                      class="inline-block px-2 py-0.5 text-xs font-medium rounded-full bg-blue-100 text-blue-700">
+                      Finalizado
+                    </span>
+                    <span v-else-if="c.hasGuarantee"
+                      class="inline-block px-2 py-0.5 text-xs font-medium rounded-full bg-green-100 text-green-700">
+                      En proceso de presentación de documentos finales
+                    </span>
+                    <span v-else
+                      class="inline-block px-2 py-0.5 text-xs font-medium rounded-full bg-gray-100 text-gray-500">
+                      Cerrado
+                    </span>
+                  </div>
                   <p v-if="c.cfp" class="text-xs text-gray-400 mt-1 font-mono">
                     Llamado: {{ cfpEnsMap.get(c.cfp.toLowerCase()) || shortAddress(c.cfp) }}
                   </p>
                 </div>
                 <div class="flex items-center gap-3 shrink-0">
-                  <RouterLink :to="`/deliver/${c.callId}`"
-                    class="text-xs text-red-600 hover:text-red-700 underline whitespace-nowrap">
-                    Entregar archivos
-                  </RouterLink>
-                  <RouterLink :to="`/deliveries/${c.callId}`"
-                    class="text-xs text-red-600 hover:text-red-700 underline whitespace-nowrap">
-                    Ver entregas
+                  <RouterLink :to="`/calls/${c.callId}`"
+                    class="text-xs text-red-600 hover:text-red-700 underline font-medium whitespace-nowrap">
+                    Ver detalle →
                   </RouterLink>
                   <div class="text-xs text-gray-400 whitespace-nowrap">
                     Cerró: {{ c.closingTimeFormatted }}
@@ -107,11 +124,13 @@
 import { ref, computed, onMounted, reactive } from "vue"
 import { RouterLink } from "vue-router"
 import axios from "axios"
+import { ethers } from "ethers"
 import { useContractStore } from "../stores/contract"
 import { useBlockchainStore } from "../stores/blockchain"
 import { useEnsDisplay } from "../composables/useEnsDisplay"
 
 const { apiUrl } = useContractStore()
+const contract = useContractStore()
 const blockchain = useBlockchainStore()
 const { ensNameFor } = useEnsDisplay()
 
@@ -159,6 +178,16 @@ function shortAddress(addr) {
   return addr.slice(0, 6) + "…" + addr.slice(-4)
 }
 
+function formatTokens(wei) {
+  try {
+    const val = BigInt(wei)
+    if (val === 0n) return "0"
+    return ethers.formatEther(val)
+  } catch {
+    return wei
+  }
+}
+
 function formatDate(isoString) {
   if (!isoString) return null
   const d = new Date(isoString)
@@ -188,6 +217,33 @@ onMounted(async () => {
       const name = await ensNameFor(addr)
       if (name) cfpEnsMap.set(addr.toLowerCase(), name)
     }))
+
+    const closedWithGuarantee = calls.value.filter(c => !c._open && c.guaranteeAmount && c.guaranteeAmount !== '0')
+    if (closedWithGuarantee.length > 0 && contract.factoryAddress && contract.factoryABI) {
+      try {
+        const provider = new ethers.JsonRpcProvider(contract.hardhatUrl)
+        const factory = new ethers.Contract(contract.factoryAddress, contract.factoryABI, provider)
+        const cfpAbi = [
+          "function finalized() view returns (bool)",
+          "function guaranteeAmount() view returns (uint256)",
+        ]
+        await Promise.all(closedWithGuarantee.map(async (c) => {
+          try {
+            const callInfo = await factory.calls(c.callId)
+            if (callInfo.cfp && callInfo.cfp !== ethers.ZeroAddress) {
+              const cfp = new ethers.Contract(callInfo.cfp, cfpAbi, provider)
+              c.finalized = await cfp.finalized()
+              c.hasGuarantee = (await cfp.guaranteeAmount()) > 0n
+            }
+          } catch { /* empty */ }
+        }))
+      } catch { /* empty */ }
+    }
+
+    for (const c of calls.value) {
+      if (c.finalized === undefined) c.finalized = false
+      if (c.hasGuarantee === undefined) c.hasGuarantee = !!(c.guaranteeAmount && c.guaranteeAmount !== '0')
+    }
   } catch (err) {
     error.value = "Error al cargar los llamados"
   } finally {

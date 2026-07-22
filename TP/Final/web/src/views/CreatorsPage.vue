@@ -22,7 +22,6 @@
           <tr>
             <th class="px-4 py-3 font-medium">#</th>
             <th class="px-4 py-3 font-medium">Nombre ENS</th>
-            <th class="px-4 py-3 font-medium">Dirección</th>
             <th class="px-4 py-3 font-medium">Nombre</th>
             <th class="px-4 py-3 font-medium">Nonce</th>
             <th class="px-4 py-3 font-medium">Estado</th>
@@ -31,8 +30,14 @@
         <tbody class="divide-y divide-gray-100">
           <tr v-for="(c, i) in creators" :key="c.address" class="hover:bg-gray-50">
             <td class="px-4 py-3 text-gray-400">{{ i + 1 }}</td>
-            <td class="px-4 py-3 text-gray-700 text-sm">{{ c.ensName || '—' }}</td>
-            <td class="px-4 py-3 font-mono text-gray-700 text-xs">{{ c.address }}</td>
+            <td class="px-4 py-3 text-sm">
+              <span class="text-gray-700 font-medium">{{ ensMap.get(c.address.toLowerCase()) || c.ensName || '—' }}</span>
+              <button @click="toggleAddress(c.address)"
+                class="ml-2 text-xs text-red-600 hover:text-red-700 underline">
+                {{ revealedAddresses.has(c.address) ? 'ocultar' : 'dirección' }}
+              </button>
+              <div v-if="revealedAddresses.has(c.address)" class="font-mono text-gray-500 text-xs mt-1">{{ c.address }}</div>
+            </td>
             <td class="px-4 py-3 text-gray-700">{{ c.name || '—' }}</td>
             <td class="px-4 py-3 text-gray-700">{{ c.nonce ?? '—' }}</td>
             <td class="px-4 py-3">
@@ -53,15 +58,29 @@
 </template>
 
 <script setup>
-import { ref, watch } from "vue"
+import { ref, reactive, watch } from "vue"
 import axios from "axios"
 import { useContractStore } from "../stores/contract"
+import { useEnsDisplay } from "../composables/useEnsDisplay"
 
 const contract = useContractStore()
+const { ensNameFor } = useEnsDisplay()
 
 const creators = ref([])
 const loading = ref(false)
 const error = ref(null)
+const ensMap = reactive(new Map())
+const revealedAddresses = ref(new Set())
+
+function toggleAddress(address) {
+  const s = new Set(revealedAddresses.value)
+  if (s.has(address)) {
+    s.delete(address)
+  } else {
+    s.add(address)
+  }
+  revealedAddresses.value = s
+}
 
 watch([() => contract.factoryABI, () => contract.factoryAddress], () => {
   loadData()
@@ -76,6 +95,11 @@ async function loadData() {
   try {
     const res = await axios.get(`${contract.apiUrl}/creators`)
     creators.value = res.data
+    for (const c of res.data) {
+      ensNameFor(c.address).then(name => {
+        ensMap.set(c.address.toLowerCase(), name)
+      })
+    }
   } catch (err) {
     error.value = err.message
   } finally {

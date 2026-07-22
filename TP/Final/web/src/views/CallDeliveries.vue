@@ -14,6 +14,11 @@
       {{ error }}
     </div>
 
+    <div v-else-if="!callClosed"
+      class="px-4 py-3 bg-gray-50 border border-gray-200 text-gray-500 text-sm rounded-lg">
+      Las entregas estarán disponibles después del cierre del llamado.
+    </div>
+
     <div v-else-if="proposals.length === 0" class="text-gray-500 text-sm">
       No hay propuestas presentadas para este llamado.
     </div>
@@ -82,6 +87,7 @@ const { ensNameFor } = useEnsDisplay()
 
 const loading = ref(true)
 const error = ref(null)
+const callClosed = ref(false)
 const proposals = ref([])
 const expandedProposal = ref(null)
 const filesMap = ref({})
@@ -91,6 +97,17 @@ const ensNames = ref({})
 
 onMounted(async () => {
   try {
+    try {
+      const res = await axios.get(`${apiUrl}/closing-time/${callId.value}`)
+      const closingTime = new Date(res.data.closingTime)
+      callClosed.value = closingTime < new Date()
+    } catch { /* empty */ }
+
+    if (!callClosed.value) {
+      loading.value = false
+      return
+    }
+
     const res = await axios.get(`${apiUrl}/deliveries/${callId.value}/proposals`)
     proposals.value = res.data
     const senders = [...new Set(res.data.map(p => p.sender))]

@@ -24,6 +24,10 @@
           Este llamado aún no cerró. Las entregas post-cierre solo están disponibles después del cierre.
         </div>
 
+        <div v-else-if="callFinalized" class="px-4 py-3 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg">
+          Este llamado ya fue finalizado por el creador. No es posible entregar archivos.
+        </div>
+
         <div>
           <label class="block text-sm font-medium text-gray-700 mb-1">Recibo de presentación (JSON)</label>
           <input ref="receiptInput" type="file" accept=".json"
@@ -96,6 +100,7 @@ const callId = computed(() => route.params.callId)
 const loading = ref(true)
 const error = ref(null)
 const callClosed = ref(false)
+const callFinalized = ref(false)
 const receiptInput = ref(null)
 const filesInput = ref(null)
 const submitting = ref(false)
@@ -108,6 +113,7 @@ let receiptFile = null
 const canSubmit = computed(() => {
   if (submitting.value) return false
   if (!callClosed.value) return false
+  if (callFinalized.value) return false
   return true
 })
 
@@ -116,6 +122,10 @@ onMounted(async () => {
     const res = await axios.get(`${apiUrl}/closing-time/${callId.value}`)
     const closingTime = new Date(res.data.closingTime)
     callClosed.value = closingTime < new Date()
+    try {
+      const statusRes = await axios.get(`${apiUrl}/calls/${callId.value}/status`)
+      callFinalized.value = statusRes.data.finalized
+    } catch { /* empty */ }
   } catch {
     error.value = "Error al cargar información del llamado"
   } finally {

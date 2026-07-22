@@ -119,7 +119,7 @@ describe("CFP Factory", function () {
         await expect(
           factory
             .connect(accounts[i])
-            .create(callId, BigInt(closingTime + i))
+            .create(callId, BigInt(closingTime + i), ethers.ZeroAddress, 0n)
         ).to.be.revertedWith("No autorizado");
       }
     });
@@ -128,7 +128,7 @@ describe("CFP Factory", function () {
       for (let i = 0; i < accounts.length; i++) {
         const callId = gen.get(i);
         await expect(
-          factory.createFor(callId, BigInt(closingTime + i), accounts[i].address)
+          factory.createFor(callId, BigInt(closingTime + i), accounts[i].address, ethers.ZeroAddress, 0n)
         ).to.be.revertedWith("No autorizado");
       }
     });
@@ -195,7 +195,7 @@ describe("CFP Factory", function () {
         callIds.push(callId);
         await factory
           .connect(accounts[i])
-          .create(callId, BigInt(closingTime + i));
+          .create(callId, BigInt(closingTime + i), ethers.ZeroAddress, 0n);
       }
     });
 
@@ -206,7 +206,7 @@ describe("CFP Factory", function () {
       const latestBlock = await ethers.provider.getBlock("latest");
       const ct = latestBlock.timestamp + 2000;
       const callId = gen.next();
-      const tx = f.connect(accounts[0]).create(callId, BigInt(ct));
+      const tx = f.connect(accounts[0]).create(callId, BigInt(ct), ethers.ZeroAddress, 0n);
       const receipt = await (await tx).wait();
       const log = receipt.logs.find(
         (l) => l.fragment && l.fragment.name === "CFPCreated"
@@ -223,7 +223,9 @@ describe("CFP Factory", function () {
         await factory.createFor(
           callId,
           BigInt(closingTime + accounts.length + i),
-          accounts[i].address
+          accounts[i].address,
+          ethers.ZeroAddress,
+          0n
         );
       }
       gen.set(2 * accounts.length);
@@ -236,7 +238,7 @@ describe("CFP Factory", function () {
       const latestBlock = await ethers.provider.getBlock("latest");
       const ct = latestBlock.timestamp + 2000;
       const callId = gen.next();
-      const tx = f.createFor(callId, BigInt(ct), accounts[1].address);
+      const tx = f.createFor(callId, BigInt(ct), accounts[1].address, ethers.ZeroAddress, 0n);
       const receipt = await (await tx).wait();
       const log = receipt.logs.find(
         (l) => l.fragment && l.fragment.name === "CFPCreated"
@@ -250,19 +252,19 @@ describe("CFP Factory", function () {
       await expect(
         factory
           .connect(accounts[1])
-          .createFor(gen.next(), BigInt(closingTime), accounts[1].address)
+          .createFor(gen.next(), BigInt(closingTime), accounts[1].address, ethers.ZeroAddress, 0n)
       ).to.be.revertedWith("Solo el creador puede hacer esta llamada");
     });
 
     it("debe rechazar la creación de llamados con el mismo callId", async () => {
       await expect(
-        factory.create(callIds[0], BigInt(closingTime))
+        factory.create(callIds[0], BigInt(closingTime), ethers.ZeroAddress, 0n)
       ).to.be.revertedWith("El llamado ya existe");
     });
 
     it("debe rechazar la creación de llamados por parte del dueño con el mismo callId", async () => {
       await expect(
-        factory.createFor(callIds[0], BigInt(closingTime), accounts[1].address)
+        factory.createFor(callIds[0], BigInt(closingTime), accounts[1].address, ethers.ZeroAddress, 0n)
       ).to.be.revertedWith("El llamado ya existe");
     });
 

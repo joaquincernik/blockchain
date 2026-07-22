@@ -12,12 +12,19 @@ export const useContractStore = defineStore("contract", () => {
   const adminAddress = ref(null)
   const ownerAddress = ref(null)
 
+  const tokenAddress = ref(null)
+  const tokenABI = ref(null)
+
   async function fetchConfig() {
     const requests = [
       axios.get(`${apiUrl}/contract-owner`).then(r => { ownerAddress.value = r.data.address }).catch(() => {}),
       axios.get(`${apiUrl}/admin/address`).then(r => { adminAddress.value = r.data.address }).catch(() => {}),
       axios.get(`${apiUrl}/contract-abi`).then(r => { factoryABI.value = r.data.factoryABI }).catch(() => {}),
       axios.get(`${apiUrl}/contract-address`).then(r => { factoryAddress.value = r.data.address }).catch(() => {}),
+      axios.get(`${apiUrl}/token/config`).then(r => {
+        tokenAddress.value = r.data.address
+        tokenABI.value = r.data.abi
+      }).catch(() => {}),
     ]
     await Promise.all(requests)
   }
@@ -27,5 +34,5 @@ export const useContractStore = defineStore("contract", () => {
     return new ethers.Contract(factoryAddress.value, factoryABI.value, signerOrProvider)
   }
 
-  return { apiUrl, hardhatUrl, factoryABI, factoryAddress, adminAddress, ownerAddress, fetchConfig, getContract }
+  return { apiUrl, hardhatUrl, factoryABI, factoryAddress, adminAddress, ownerAddress, tokenAddress, tokenABI, fetchConfig, getContract }
 })

@@ -108,21 +108,25 @@ contract CFPFactory {
     /** Crea un llamado, con un identificador y un tiempo de cierre
      *  Si ya existe un llamado con ese identificador, revierte con el mensaje de error "El llamado ya existe"
      *  Si el emisor no está autorizado a crear llamados, revierte con el mensaje "No autorizado"
+     *  `token`: dirección del contrato ERC-20 (address(0) si no hay garantía)
+     *  `guaranteeAmount`: monto de garantía en tokens (0 si no hay garantía)
      */
     function create(
         bytes32 callId,
-        uint256 timestamp
+        uint256 timestamp,
+        address token,
+        uint256 guaranteeAmount
     )
         public
         accountAuthorized(msg.sender)
         callNotCreated(callId)
         returns (CFP)
     {
-        CFP newCFP = CFP((new CFP)(callId, timestamp));
+        CFP newCFP = CFP((new CFP)(callId, timestamp, token, guaranteeAmount));
 
         cfpMapping[callId] = CallForProposals(msg.sender, newCFP);
 
-        createdByMapping[msg.sender].push(callId); // id del contrato creado a la lista de contratos creados por el sender
+        createdByMapping[msg.sender].push(callId);
 
         emit CFPCreated(msg.sender, callId, newCFP);
         return newCFP;
@@ -131,12 +135,13 @@ contract CFPFactory {
     /**
      * Crea un llamado, estableciendo a `creator` como creador del mismo.
      * Sólo puede ser invocada por el dueño de la factoría.
-     * Se comporta en todos los demás aspectos como `createFor(bytes32 callId, uint timestamp)`
      */
     function createFor(
         bytes32 callId,
         uint timestamp,
-        address creator
+        address creator,
+        address token,
+        uint256 guaranteeAmount
     )
         public
         onlyFactoryCreator
@@ -144,9 +149,9 @@ contract CFPFactory {
         callNotCreated(callId)
         returns (CFP)
     {
-        CFP newCFP = CFP((new CFP)(callId, timestamp));
+        CFP newCFP = CFP((new CFP)(callId, timestamp, token, guaranteeAmount));
 
-        createdByMapping[creator].push(callId); // id del contrato creado a la lista de contratos creados por el sender
+        createdByMapping[creator].push(callId);
 
         cfpMapping[callId] = CallForProposals(creator, newCFP);
         emit CFPCreated(creator, callId, newCFP);
@@ -171,6 +176,32 @@ contract CFPFactory {
         address cfpAddress = address(cfpMapping[callId].cfp);
         require(cfpAddress != address(0), "El llamado no existe");
         IReverseRegistrar(reverseRegistrar).setNameFor(cfpAddress, ensName);
+    }
+
+    /** Finaliza un llamado con garantía y establece quiénes tienen derecho a devolución.
+     *  Solo puede ser invocada por el creador del llamado.
+     */
+    function finalizeCall(
+        bytes32 callId,
+        address[] calldata refundableProposers
+    ) public {
+        require(
+            cfpMapping[callId].creator == msg.sender,
+            "No autorizado"
+        );
+        CFP cfp = cfpMapping[callId].cfp;
+        require(address(cfp) != address(0), "El llamado no existe");
+        cfp.finalize(refundableProposers);
+    }
+
+    /** Devuelve el monto de garantía de un llamado. */
+    function callGuaranteeAmount(bytes32 callId) public view returns (uint256) {
+        return cfpMapping[callId].cfp.guaranteeAmount();
+    }
+
+    /** Devuelve la dirección del token de un llamado. */
+    function callToken(bytes32 callId) public view returns (address) {
+        return address(cfpMapping[callId].cfp.token());
     }
 
     // Devuelve la cantidad de cuentas que han creado llamados.

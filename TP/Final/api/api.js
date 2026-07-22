@@ -36,6 +36,7 @@ import {
 import { initDb, closeDb } from "./database/database.js";
 import * as callsRepository from "./database/repository/callsRepository.js";
 import * as registrationsRepository from "./database/repository/registrationsRepository.js";
+import * as proposalRepository from "./database/repository/proposalRepository.js";
 const app = express();
 app.use(cors());
 const PORT = 5000;
@@ -54,6 +55,9 @@ const CFP_DB_PATH = process.env.CFP_DB_PATH || "./database/cfp.db";
 const CFP_ENS_REGISTRY = process.env.CFP_ENS_REGISTRY;
 const CFP_ENS_RESOLVER = process.env.CFP_ENS_RESOLVER;
 
+// Variable Token
+const CFP_TOKEN_ADDRESS = process.env.CFP_TOKEN_ADDRESS;
+
 //obtenemos la direccion
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -65,6 +69,7 @@ function loadAbi(relPath) {
 
 const factoryABI = loadAbi("../contracts/artifacts/contracts/CFPFactory.sol/CFPFactory.json");
 const cfpABI = loadAbi("../contracts/artifacts/contracts/CFP.sol/CFP.json");
+const tokenABI = loadAbi("../contracts/artifacts/contracts/CFPToken.sol/CFPToken.json");
 const ensRegistryAbi = loadAbi("../contracts/artifacts/contracts/ENSRegistry.sol/ENSRegistry.json");
 const ensResolverAbi = loadAbi("../contracts/artifacts/contracts/PublicResolver.sol/PublicResolver.json");
 
@@ -138,6 +143,21 @@ app.get("/contract-abi", (req, res) => {
   });
 }); // NEWWWW
 app.get("/contract-owner", cfpController.contractOwner);
+
+// Token config
+let tokenContract = null;
+if (CFP_TOKEN_ADDRESS) {
+  tokenContract = new ethers.Contract(CFP_TOKEN_ADDRESS, tokenABI, provider);
+}
+app.get("/token/config", (req, res) => {
+  if (!tokenContract) {
+    return res.status(200).json({ address: null, price: null, abi: [] });
+  }
+  res.status(200).json({
+    address: CFP_TOKEN_ADDRESS,
+    abi: tokenABI,
+  });
+});
 
 // Rutas de ENS ---------------------------------------------------------
 app.get("/ens/config", (req, res) => {
@@ -254,6 +274,21 @@ app.post(
   proposalController.registerProposal,
 );
 app.get("/proposal-data/:call_id/:proposal", cfpController.proposalData);
+app.post(
+  "/proposal-sync",
+  validateHeader,
+  proposalController.syncProposal,
+);
+app.post(
+  "/build-proposal",
+  validateHeader,
+  validatePresenceRegisterProposal,
+  validateCallId,
+  validateBytesLengthTitle,
+  validateBytesLengthDescription,
+  validateFiles,
+  proposalController.buildProposal,
+);
 
 // Rutas de delivery ---------------------------------------------
 const deliveryUpload = cfpController.upload.fields([
@@ -262,6 +297,7 @@ const deliveryUpload = cfpController.upload.fields([
 ]);
 
 app.post("/deliver/:callId", deliveryUpload, cfpController.deliverPostClose);
+app.get("/calls/:callId/status", cfpController.callStatus);
 app.get("/deliveries/:callId", cfpController.getCallDeliveries);
 app.get("/deliveries/:callId/proposals", cfpController.getCallProposalsForDelivery);
 app.get("/files/:callId/:proposalId", cfpController.getProposalFiles);
@@ -310,7 +346,20 @@ async function handle(evt, db) {
       );
     } else if (evt.eventName == "CFPCreated") {
       let callId = evt.args[1];
-      await callsRepository.updateCallsStatusDb(db, callId);
+      let closingTime = null;
+      try {
+        const callOnChain = await factoryContract.calls(callId);
+        const cfpContract = new ethers.Contract(callOnChain.cfp, cfpABI, provider);
+        const ct = await cfpContract.closingTime();
+        closingTime = Number(ct);
+      } catch { /* empty */ }
+      await callsRepository.updateCallsStatusWithClosingTimeDb(db, callId, closingTime);
+    } else if (evt.eventName == "CallFinalized") {
+      let creator = evt.args[0].toLowerCase();
+      let callId = evt.args[1];
+      await callsRepository.updateCallStatusDb(db, callId, "finished");
+      await proposalRepository.updateProposalsStatusByCallIdDb(db, callId, "finished");
+      console.log(`CallFinalized: ${callId} finalizado por ${creator}`);
     }
   } catch (error) {
     console.error(`Error procesando evento ${evt.eventName}:`, error);
@@ -330,6 +379,7 @@ async function deleteDatabase() {
 async function polling(db) {
   try {
     let lastBlock = await provider.getBlockNumber();
+    let iteration = 0;
     while (true) {
       await new Promise((r) => setTimeout(r, 1000));
       const currentBlock = await provider.getBlockNumber();
@@ -342,6 +392,10 @@ async function polling(db) {
           await handle(evt, db);
         lastBlock = currentBlock;
       }
+      iteration++;
+      if (iteration % 10 === 0) {
+        await closeExpiredCalls(db);
+      }
     }
   } catch (err) {
     console.error(
@@ -351,6 +405,19 @@ async function polling(db) {
     await deleteDatabase();
     console.error("Cerrando servidor por caída del nodo...");
     process.exit(1);
+  }
+}
+
+async function closeExpiredCalls(db) {
+  try {
+    const expiredCalls = await callsRepository.getOpenCallsPastClosingTimeDb(db);
+    for (const call of expiredCalls) {
+      await callsRepository.updateCallStatusDb(db, call.callId, "closed");
+      await proposalRepository.updateProposalsStatusByCallIdDb(db, call.callId, "closed");
+      console.log(`Call cerrado automáticamente: ${call.callId}`);
+    }
+  } catch (err) {
+    console.error("Error cerrando llamados expirados:", err.message);
   }
 }
 app.listen(PORT, async () => {

@@ -1,5 +1,5 @@
 /**
- * Despliega CFPFactory + stack ENS completo en un nodo local.
+ * Despliega CFPFactory + CFPToken + stack ENS completo en un nodo local.
  *
  * Uso:
  *   node scripts/deploy.js [rpc_url]
@@ -9,6 +9,7 @@
  *
  * Despliega:
  *   - CFPFactory
+ *   - CFPToken (ERC-20, 0.1 ETH/token)
  *   - ENSRegistry
  *   - PublicResolver (resolutor ENS)
  *   - ReverseRegistrar (resolución inversa)
@@ -67,7 +68,16 @@ await cfpFactory.waitForDeployment();
 const cfpFactoryAddress = await cfpFactory.getAddress();
 console.log(`CFPFactory deployed at: ${cfpFactoryAddress}`);
 
-// ── 2. Desplegar contratos ENS ─────────────────────────────────────────────
+// ── 2. Desplegar CFPToken ─────────────────────────────────────────────────
+
+const tokenArtifact = loadArtifact("CFPToken");
+const tokenFactory = new ethersLib.ContractFactory(tokenArtifact.abi, tokenArtifact.bytecode, deployer);
+const cfptToken = await tokenFactory.deploy("CFP Token", "CFPT", ethersLib.parseEther("0.1"));
+await cfptToken.waitForDeployment();
+const tokenAddress = await cfptToken.getAddress();
+console.log(`CFPToken deployed at: ${tokenAddress}`);
+
+// ── 3. Desplegar contratos ENS ─────────────────────────────────────────────
 
 const ensRegistryArtifact = loadArtifact("ENSRegistry");
 const publicResolverArtifact = loadArtifact("PublicResolver");
@@ -144,7 +154,45 @@ console.log("  usuarios.cfp → owner: FIFSRegistrarUsuarios");
 console.log("  llamados.cfp → owner: FIFSRegistrarLlamados");
 console.log("  addr.reverse → owner: ReverseRegistrar");
 
-// ── 4. Variables de entorno ────────────────────────────────────────────────
+// ── 5. Registrar ENS del admin como usuario ──────────────────────────────
+
+const adminFullEns = "admin.usuarios.cfp";
+
+// Registrar "admin" bajo usuarios.cfp usando el FIFSRegistrar existente
+const fifsRegistrar = new ethersLib.Contract(
+  usuariosRegistrarAddress,
+  fifsRegistrarArtifact.abi,
+  deployer,
+);
+const tx1 = await fifsRegistrar.register(labelHash("admin"), adminAddress);
+await tx1.wait();
+console.log(`\nadmin → registrado en usuarios.cfp`);
+
+// Configurar resolutor y addr usando la wallet del admin (es el owner del subnode)
+const adminUsrNode = ethersLib.namehash("admin.usuarios.cfp");
+const ensAsAdmin = ensRegistry.connect(walletApi);
+const tx2 = await ensAsAdmin.setResolver(adminUsrNode, publicResolverAddress);
+await tx2.wait();
+const resolverAsAdmin = new ethersLib.Contract(
+  publicResolverAddress,
+  publicResolverArtifact.abi,
+  walletApi,
+);
+const tx3 = await resolverAsAdmin.setAddr(adminUsrNode, adminAddress);
+await tx3.wait();
+console.log(`${adminAddress} → ${adminFullEns} (resolución directa)`);
+
+// Configurar resolución inversa (puede ser desde cualquier wallet)
+const reverseRegistrarAsDeployer = new ethersLib.Contract(
+  reverseRegistrarAddress,
+  reverseRegistrarArtifact.abi,
+  deployer,
+);
+const tx4 = await reverseRegistrarAsDeployer.setNameFor(adminAddress, adminFullEns);
+await tx4.wait();
+console.log(`${adminAddress} → ${adminFullEns} (resolución inversa)`);
+
+// ── 6. Variables de entorno ────────────────────────────────────────────────
 
 console.log(`\nExport para el TP:`);
 console.log(`  export CFP_FACTORY_ADDRESS=${cfpFactoryAddress}`);
@@ -156,3 +204,4 @@ console.log(`  export CFP_ENS_RESOLVER=${publicResolverAddress}`);
 console.log(`  export CFP_ENS_REVERSE_REGISTRAR=${reverseRegistrarAddress}`);
 console.log(`  export CFP_ENS_USUARIOS_REGISTRAR=${usuariosRegistrarAddress}`);
 console.log(`  export CFP_ENS_LLAMADOS_REGISTRAR=${llamadosRegistrarAddress}`);
+console.log(`  export CFP_TOKEN_ADDRESS=${tokenAddress}`);
