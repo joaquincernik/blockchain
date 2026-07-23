@@ -88,5 +88,5 @@ export const useBlockchainStore = defineStore("blockchain", () => {
     signer.value = await ethers.getSigner(accounts[0])
   }
 
-  return { ethers, account, signer, chainId, isCorrectChain, connect, disconnect, init, switchToHardhat }
+  return { account, signer, chainId, isCorrectChain, connect, disconnect, init, switchToHardhat }
 })

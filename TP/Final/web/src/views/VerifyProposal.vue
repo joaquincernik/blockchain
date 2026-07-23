@@ -8,6 +8,9 @@
         <input type="file" accept=".json" @change="handleFileUpload"
           class="w-full text-sm text-gray-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-medium file:bg-red-50 file:text-red-700 hover:file:bg-red-100" />
       </div>
+      <div v-if="comparingReceipt" class="px-4 py-3 bg-blue-50 border border-blue-200 text-blue-700 text-sm rounded-lg">
+        Comparando con el recibo almacenado en el servidor…
+      </div>
       <div v-if="parseError" class="px-4 py-3 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg">
         {{ parseError }}
       </div>
@@ -74,38 +77,32 @@
 
       <div class="bg-white border border-gray-200 rounded-lg p-6 space-y-4">
         <h2 class="text-lg font-title font-semibold text-gray-900">Verificación de integridad</h2>
-        <p class="text-xs text-gray-500">Carga los archivos originales y los datos para verificar que
-          coinciden con el recibo.</p>
+        <p class="text-xs text-gray-500">Subí un archivo para verificar si pertenece a la propuesta comprometida.</p>
 
         <div>
-          <label class="block text-sm font-medium text-gray-700 mb-1">Título</label>
-          <input v-model="verifyTitle" type="text"
-            class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-red-500 focus:border-red-500" />
-        </div>
-        <div>
-          <label class="block text-sm font-medium text-gray-700 mb-1">Descripción</label>
-          <textarea v-model="verifyDescription" rows="2"
-            class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-red-500 focus:border-red-500" />
-        </div>
-        <div>
-          <label class="block text-sm font-medium text-gray-700 mb-1">Archivos originales</label>
-          <input ref="verifyFileInput" type="file" multiple
+          <label class="block text-sm font-medium text-gray-700 mb-1">Archivo a verificar</label>
+          <input type="file" @change="onVerifyFileChange"
             class="w-full text-sm text-gray-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-medium file:bg-red-50 file:text-red-700 hover:file:bg-red-100" />
         </div>
 
-        <button @click="verifyIntegrity" :disabled="verifyingData"
-          class="px-6 py-2 bg-gray-800 text-white text-sm rounded-lg hover:bg-gray-900 disabled:opacity-50 transition-colors">
-          {{ verifyingData ? 'Verificando…' : 'Verificar datos' }}
-        </button>
+        <div v-if="verifyingFile" class="px-4 py-3 bg-blue-50 border border-blue-200 text-blue-700 text-sm rounded-lg">
+          Verificando archivo…
+        </div>
 
-        <div v-if="dataResults.length > 0" class="space-y-1">
-          <div v-for="r in dataResults" :key="r.label" class="flex items-center gap-2 text-sm"
-            :class="r.valid ? 'text-green-700' : 'text-red-700'">
-            <span>{{ r.valid ? '✓' : '✗' }}</span>
-            <span class="font-mono text-xs">{{ r.label }}</span>
-            <span class="text-xs" :class="r.valid ? 'text-green-600' : 'text-red-600'">{{ r.message }}</span>
+        <div v-if="fileVerifyResult" class="px-4 py-3 text-sm rounded-lg"
+          :class="fileVerifyResult.valid ? 'bg-green-50 border border-green-200 text-green-700' : 'bg-red-50 border border-red-200 text-red-700'">
+          <div class="font-medium">{{ fileVerifyResult.name }}</div>
+          <div class="font-mono text-xs mt-1 break-all">Hash: {{ fileVerifyResult.hash }}</div>
+          <div class="mt-1">
+            <span v-if="fileVerifyResult.valid">✓ Este archivo pertenece a la propuesta comprometida.</span>
+            <span v-else>✗ Este archivo NO pertenece a la propuesta.</span>
           </div>
         </div>
+
+        <button @click="verifyFile" :disabled="!verifyFileObj || verifyingFile"
+          class="px-6 py-2 bg-gray-800 text-white text-sm rounded-lg hover:bg-gray-900 disabled:opacity-50 transition-colors">
+          {{ verifyingFile ? 'Verificando…' : 'Verificar archivo' }}
+        </button>
       </div>
 
       <button @click="reset" class="text-sm text-gray-500 hover:text-gray-700 underline">
@@ -118,7 +115,6 @@
 <script setup>
 import { ref } from "vue"
 import axios from "axios"
-import { ethers } from "ethers"
 import { useContractStore } from "../stores/contract"
 import { useEnsDisplay } from "../composables/useEnsDisplay"
 import { computeFileHash } from "../utils/proposal.js"
@@ -128,32 +124,58 @@ const { ensNameFor } = useEnsDisplay()
 
 const receipt = ref(null)
 const parseError = ref(null)
+const comparingReceipt = ref(false)
 
 const verifying = ref(false)
 const chainResult = ref(null)
 const chainEnsName = ref(null)
 
-const verifyTitle = ref("")
-const verifyDescription = ref("")
-const verifyFileInput = ref(null)
-const verifyingData = ref(false)
-const dataResults = ref([])
+const verifyFileObj = ref(null)
+const verifyingFile = ref(false)
+const fileVerifyResult = ref(null)
 
 function handleFileUpload(e) {
   const file = e.target.files[0]
   if (!file) return
   parseError.value = null
+  comparingReceipt.value = true
   const reader = new FileReader()
-  reader.onload = () => {
+  reader.onload = async () => {
     try {
       const parsed = JSON.parse(reader.result)
       if (!parsed.proposalId || !parsed.callId) {
         parseError.value = "El recibo debe contener proposalId y callId"
+        comparingReceipt.value = false
         return
       }
+
+      try {
+        const senderRes = await axios.get(`${apiUrl}/proposal-data/${parsed.callId}/${parsed.proposalId}`)
+        const storedRes = await axios.get(`${apiUrl}/calls/${parsed.callId}/receipt/${senderRes.data.sender}`)
+        const stored = storedRes.data
+
+        const diffs = []
+        if (parsed.proposalId !== stored.proposalId) diffs.push("proposalId")
+        if (parsed.callId !== stored.callId) diffs.push("callId")
+        if (JSON.stringify(parsed.data?.title) !== JSON.stringify(stored.data?.title)) diffs.push("título")
+        if (JSON.stringify(parsed.data?.description) !== JSON.stringify(stored.data?.description)) diffs.push("descripción")
+        if (JSON.stringify(parsed.data?.files) !== JSON.stringify(stored.data?.files)) diffs.push("archivos")
+        if (JSON.stringify(parsed.proof) !== JSON.stringify(stored.proof)) diffs.push("proof")
+
+        if (diffs.length > 0) {
+          parseError.value = `El recibo ha sido modificado respecto al almacenado en el servidor. Campos alterados: ${diffs.join(", ")}`
+          comparingReceipt.value = false
+          return
+        }
+      } catch {
+        // No stored receipt found (old receipt without store-receipt) — allow without comparing
+      }
+
       receipt.value = parsed
     } catch {
       parseError.value = "JSON inválido"
+    } finally {
+      comparingReceipt.value = false
     }
   }
   reader.readAsText(file)
@@ -184,99 +206,48 @@ async function verifyOnChain() {
   }
 }
 
-async function verifyIntegrity() {
-  verifyingData.value = true
-  dataResults.value = []
+function onVerifyFileChange(e) {
+  const file = e.target.files[0]
+  verifyFileObj.value = file || null
+  fileVerifyResult.value = null
+}
 
-  const proof = receipt.value.proof
-  if (!proof) {
-    dataResults.value.push({ label: "proof", valid: false, message: "No hay pruebas en el recibo" })
-    verifyingData.value = false
-    return
-  }
+async function verifyFile() {
+  if (!verifyFileObj.value || !receipt.value) return
+  verifyingFile.value = true
+  fileVerifyResult.value = null
 
-  const results = []
+  try {
+    const hash = await computeFileHash(verifyFileObj.value)
+    const proof = receipt.value.proof
+    const entry = (receipt.value.data?.files || []).find(f => f.hash?.toLowerCase() === hash.toLowerCase())
 
-  if (verifyTitle.value.trim()) {
-    const titleHash = ethers.keccak256(ethers.toUtf8Bytes(verifyTitle.value.trim()))
-    const path = proof[titleHash.toLowerCase()]
-   
-    if (path) {
-      try {
-        const res = await axios.post(`${apiUrl}/verify-proof`, {
-          proposalId: receipt.value.proposalId,
-          leaf: titleHash,
-          proof: path,
-        })
-        results.push({ label: "title", valid: res.data.valid, message: res.data.valid ? "coincide" : "no coincide" })
-      } catch {
-        results.push({ label: "title", valid: false, message: "error al verificar" })
-      }
-    } else {
-       console.log('====================================');
-    console.log(path);
-    console.log('====================================');
-      results.push({ label: "title", valid: false, message: "no coincide" }) //  si directamente no esta como clave en el array de proofs, ni siquiera pido a la api
+    if (!entry || !proof || !proof[hash.toLowerCase()]) {
+      fileVerifyResult.value = { name: verifyFileObj.value.name, hash, found: false, valid: false }
+      verifyingFile.value = false
+      return
     }
-  }
 
-  if (verifyDescription.value.trim()) {
-    const descHash = ethers.keccak256(ethers.toUtf8Bytes(verifyDescription.value.trim()))
-    const path = proof[descHash.toLowerCase()]
-    if (path) {
-      try {
-        const res = await axios.post(`${apiUrl}/verify-proof`, {
-          proposalId: receipt.value.proposalId,
-          leaf: descHash,
-          proof: path,
-        })
-        results.push({ label: "description", valid: res.data.valid, message: res.data.valid ? "coincide" : "no coincide" })
-      } catch {
-        results.push({ label: "description", valid: false, message: "error al verificar" })
-      }
-    } else {
-      results.push({ label: "description", valid: false, message: "no coincide" })
-    }
+    const res = await axios.post(`${apiUrl}/verify-proof`, {
+      proposalId: receipt.value.proposalId,
+      leaf: hash,
+      proof: proof[hash.toLowerCase()],
+    })
+    fileVerifyResult.value = { name: verifyFileObj.value.name, hash, found: true, valid: res.data.valid }
+  } catch {
+    fileVerifyResult.value = { name: verifyFileObj.value.name, hash: "—", found: false, valid: false }
+  } finally {
+    verifyingFile.value = false
   }
-
-  const input = verifyFileInput.value
-  if (input?.files?.length > 0) {
-    for (const file of input.files) {
-      let fileHash
-      try {
-        fileHash = await computeFileHash(file)
-      } catch {
-        results.push({ label: file.name, valid: false, message: "error al hashear" })
-        continue
-      }
-      const path = proof[fileHash.toLowerCase()]
-      if (path) {
-        try {
-          const res = await axios.post(`${apiUrl}/verify-proof`, {
-            proposalId: receipt.value.proposalId,
-            leaf: fileHash,
-            proof: path,
-          })
-          results.push({ label: file.name, valid: res.data.valid, message: res.data.valid ? "coincide" : "no coincide" })
-        } catch {
-          results.push({ label: file.name, valid: false, message: "error al verificar" })
-        }
-      } else {
-        results.push({ label: file.name, valid: false, message: "no coincide" })
-      }
-    }
-  }
-
-  dataResults.value = results
-  verifyingData.value = false
 }
 
 function reset() {
   receipt.value = null
   parseError.value = null
+  comparingReceipt.value = false
   chainResult.value = null
-  dataResults.value = []
-  verifyTitle.value = ""
-  verifyDescription.value = ""
+  verifyFileObj.value = null
+  verifyingFile.value = false
+  fileVerifyResult.value = null
 }
 </script>

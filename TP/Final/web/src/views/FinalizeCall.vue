@@ -273,7 +273,7 @@ watch([() => contract.factoryAddress, () => contract.factoryABI], async () => {
 
     if (props.length > 0) {
       try {
-        const propRes = await axios.get(`${contract.apiUrl}/calls/${callId.value}/proposals`)
+        const propRes = await axios.get(`${contract.apiUrl}/deliveries/${callId.value}/proposals`)
         const deliveryProps = propRes.data || []
         deliveryTotal.value = deliveryProps.length
         deliveredCount.value = deliveryProps.filter(p => p.delivered).length

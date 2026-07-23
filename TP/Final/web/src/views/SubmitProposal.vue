@@ -222,6 +222,18 @@ async function handleSubmit() {
   txStep.value = ""
 
   try {
+    if (hasGuarantee.value && account.value) {
+      try {
+        const checkRes = await axios.get(
+          `${contract.apiUrl}/calls/${callId.value}/check-proposal/${account.value}`
+        )
+        if (checkRes.data.hasProposal) {
+          submitError.value = "Ya presentaste una propuesta en este llamado."
+          alreadySubmitted.value = true
+          return
+        }
+      } catch { /* continue — on-chain TX will catch it */ }
+    }
     const fileHashes = []
     for (const f of files.value) {
       f.hashing = true
@@ -283,6 +295,10 @@ async function handleSubmit() {
         },
         proof,
       }
+
+      try {
+        await axios.post(`${contract.apiUrl}/calls/${callId.value}/store-receipt`, { receipt: receipt.value })
+      } catch { /* store-receipt is best-effort */ }
 
       try {
         await axios.post(`${contract.apiUrl}/proposal-sync`, {

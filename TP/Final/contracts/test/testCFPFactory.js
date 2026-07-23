@@ -384,4 +384,170 @@ describe("CFP Factory", function () {
       expect(await factory.pendingCount()).to.equal(0n);
     });
   });
+
+  describe("El administrador no puede registrarse", function () {
+    it("debe revertir cuando el administrador intenta registrarse", async () => {
+      const Factory = await ethers.getContractFactory("CFPFactory");
+      const factory = await Factory.deploy(accounts[2].address);
+      await expect(
+        factory.connect(accounts[2]).register()
+      ).to.be.revertedWith("El administrador no se puede registrar");
+    });
+  });
+
+  describe("Crear llamado con garantía", function () {
+    let factory;
+    let token;
+    let callId;
+    let guaranteeAmount;
+
+    before(async function () {
+      guaranteeAmount = ethers.parseEther("10");
+      const gen2 = new HashGenerator();
+      const Factory = await ethers.getContractFactory("CFPFactory");
+      factory = await Factory.deploy(accounts[1].address);
+      await factory.authorize(accounts[0].address);
+
+      const CFPToken = await ethers.getContractFactory("CFPToken");
+      token = await CFPToken.deploy(
+        "CFP Token",
+        "CFPT",
+        ethers.parseEther("0.1")
+      );
+
+      callId = gen2.next();
+      const latestBlock = await ethers.provider.getBlock("latest");
+      const closingTime = latestBlock.timestamp + 1000;
+      await factory
+        .connect(accounts[0])
+        .create(
+          callId,
+          BigInt(closingTime),
+          await token.getAddress(),
+          guaranteeAmount
+        );
+    });
+
+    it("debe devolver el monto de garantía correcto", async () => {
+      expect(await factory.callGuaranteeAmount(callId)).to.equal(
+        guaranteeAmount
+      );
+    });
+
+    it("debe devolver la dirección del token correcta", async () => {
+      expect(await factory.callToken(callId)).to.equal(
+        await token.getAddress()
+      );
+    });
+
+    it("el contrato CFP debe tener garantía", async () => {
+      const cfpData = await factory.calls(callId);
+      const cfp = await ethers.getContractAt("CFP", cfpData.cfp);
+      expect(await cfp.hasGuarantee()).to.be.true;
+    });
+  });
+
+  describe("Finalizar llamado", function () {
+    let factory;
+    let callId;
+    let proposer;
+
+    before(async function () {
+      const gen2 = new HashGenerator();
+      const Factory = await ethers.getContractFactory("CFPFactory");
+      factory = await Factory.deploy(accounts[1].address);
+      await factory.authorize(accounts[0].address);
+
+      const CFPToken = await ethers.getContractFactory("CFPToken");
+      const token = await CFPToken.deploy(
+        "CFP Token",
+        "CFPT",
+        ethers.parseEther("0.1")
+      );
+
+      proposer = accounts[3];
+      callId = gen2.next();
+      const latestBlock = await ethers.provider.getBlock("latest");
+      const closingTime = latestBlock.timestamp + 100;
+      await factory
+        .connect(accounts[0])
+        .create(
+          callId,
+          BigInt(closingTime),
+          await token.getAddress(),
+          ethers.parseEther("10")
+        );
+
+      const proposalHash = gen2.next();
+      await factory.connect(proposer).registerProposal(callId, proposalHash);
+
+      await ethers.provider.send("evm_increaseTime", [200]);
+      await ethers.provider.send("evm_mine", []);
+    });
+
+    it("el creador debe poder finalizar el llamado", async () => {
+      await factory
+        .connect(accounts[0])
+        .finalizeCall(callId, [proposer.address]);
+    });
+
+    it("un usuario que no es el creador no debe poder finalizar", async () => {
+      await expect(
+        factory.connect(accounts[1]).finalizeCall(callId, [proposer.address])
+      ).to.be.revertedWith("No autorizado");
+    });
+
+    it("debe revertir con un llamado inexistente", async () => {
+      const gen2 = new HashGenerator();
+      const nonExistentCallId = gen2.get(999);
+      await expect(
+        factory.connect(accounts[0]).finalizeCall(nonExistentCallId, [])
+      ).to.be.revertedWith("No autorizado");
+    });
+  });
+
+  describe("Configurar ENS de llamado", function () {
+    let factory;
+    let callId;
+
+    before(async function () {
+      const gen2 = new HashGenerator();
+      const Factory = await ethers.getContractFactory("CFPFactory");
+      factory = await Factory.deploy(accounts[1].address);
+      await factory.authorize(accounts[0].address);
+
+      callId = gen2.next();
+      const latestBlock = await ethers.provider.getBlock("latest");
+      const closingTime = latestBlock.timestamp + 1000;
+      await factory
+        .connect(accounts[0])
+        .create(callId, BigInt(closingTime), ethers.ZeroAddress, 0n);
+    });
+
+    it("un usuario que no es el creador no debe poder configurar ENS", async () => {
+      await expect(
+        factory
+          .connect(accounts[1])
+          .configureCallENS(
+            callId,
+            "test.llamados.cfp",
+            accounts[5].address
+          )
+      ).to.be.revertedWith("No autorizado");
+    });
+
+    it("debe revertir con un llamado inexistente", async () => {
+      const gen2 = new HashGenerator();
+      const nonExistentCallId = gen2.get(999);
+      await expect(
+        factory
+          .connect(accounts[0])
+          .configureCallENS(
+            nonExistentCallId,
+            "test.llamados.cfp",
+            accounts[5].address
+          )
+      ).to.be.revertedWith("No autorizado");
+    });
+  });
 });

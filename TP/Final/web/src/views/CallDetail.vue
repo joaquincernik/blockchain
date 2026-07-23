@@ -22,6 +22,10 @@
             class="inline-block px-2 py-0.5 text-xs font-medium rounded-full bg-blue-100 text-blue-700">
             Finalizado
           </span>
+          <span v-else-if="!callClosed"
+            class="inline-block px-2 py-0.5 text-xs font-medium rounded-full bg-green-100 text-green-700">
+            Abierto
+          </span>
           <span v-else-if="callInfo.hasGuarantee"
             class="inline-block px-2 py-0.5 text-xs font-medium rounded-full bg-amber-100 text-amber-700">
             Pendiente de finalización
@@ -60,7 +64,7 @@
       </div>
 
       <div v-else class="space-y-3">
-        <div v-if="isCreator && callInfo.hasGuarantee && !callInfo.finalized"
+        <div v-if="isCreator && callInfo.hasGuarantee && callClosed && !callInfo.finalized"
           class="px-4 py-3 bg-amber-50 border border-amber-200 text-amber-800 text-sm rounded-lg">
           Este llamado requiere finalización del creador.
           <RouterLink :to="`/finalize/${callId}`"
@@ -278,7 +282,7 @@ watch([() => contract.factoryAddress, () => contract.factoryABI], async () => {
 
     if (proposalCount > 0) {
       try {
-        const propRes = await axios.get(`${contract.apiUrl}/calls/${callId.value}/proposals`)
+        const propRes = await axios.get(`${contract.apiUrl}/deliveries/${callId.value}/proposals`)
         const props = propRes.data || []
         deliveryTotal.value = props.length
         deliveredCount.value = props.filter(p => p.delivered).length

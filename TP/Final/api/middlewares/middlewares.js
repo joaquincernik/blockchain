@@ -2,8 +2,8 @@ import { ethers } from "ethers";
 import { ERROR_REGISTRY } from "../utils/errors.js";
 // -----------------MIDDLEWARESS ---------------
 export const validateAddress = (req, res, next) => {
-  const address = req.body.address;
-  if (!ethers.isAddress(address)) {
+  const address = req.body?.address;
+  if (!address || !ethers.isAddress(address)) {
     return res.status(400).json({
       id: "INVALID_ADDRESS",
       message: "Dirección inválida",
@@ -160,7 +160,7 @@ export const validateBytesLengthDescription = (req, res, next) => {
 
 export const validateBytesName = (req, res, next) => {
   // check de que esten los datos
-  if (req.body.name.trim().length == 0) {
+  if (!req.body?.name || req.body.name.trim().length == 0) {
     return res.status(ERROR_REGISTRY["INVALID_NAME"].status).json({
       id: "INVALID_NAME",
       message: ERROR_REGISTRY["INVALID_NAME"].message,

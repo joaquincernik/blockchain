@@ -1,7 +1,7 @@
 import express from "express";
 import path from "path";
 import fs from "fs";
-import { unlink } from "fs/promises";
+import { unlink, rm, mkdir } from "fs/promises";
 import { fileURLToPath } from "url";
 import { ethers } from "ethers";
 import cors from "cors";
@@ -42,6 +42,7 @@ app.use(cors());
 const PORT = 5000;
 
 const urlNodo = "http://127.0.0.1:8545";
+const UPLOADS_DIR = path.resolve("uploads");
 
 //variables de entorno
 const CFP_FACTORY_ADDRESS = process.env.CFP_FACTORY_ADDRESS; //address DONDE FUE DESPLEGAFO LA FACT
@@ -122,6 +123,13 @@ app.get("/calls/:call_id", cfpController.callId);
 app.post(
   "/call-temporal",
   validateHeader,
+  (req, res, next) => {
+    if (!req.body) return res.status(400).json({ id: "MISSING_FIELD", message: "Campo requerido ausente" });
+    const { callId, creator, title, description, closingTimestamp } = req.body;
+    if (!callId || !creator || !title || !description || !closingTimestamp)
+      return res.status(400).json({ id: "MISSING_FIELD", message: "Campo requerido ausente" });
+    next();
+  },
   cfpController.saveCallTemporal,
 );
 app.get(
@@ -277,6 +285,7 @@ app.get("/proposal-data/:call_id/:proposal", cfpController.proposalData);
 app.post(
   "/proposal-sync",
   validateHeader,
+  validateCallId,
   proposalController.syncProposal,
 );
 app.post(
@@ -291,13 +300,17 @@ app.post(
 );
 app.get(
   "/calls/:callId/check-proposal/:address",
-  validateHeader,
+  validateAddressParam,
   proposalController.checkUserProposal,
 );
 app.get(
   "/calls/:callId/receipt/:address",
-  validateHeader,
   proposalController.getReceipt,
+);
+app.post(
+  "/calls/:callId/store-receipt",
+  validateHeader,
+  proposalController.storeReceipt,
 );
 
 // Rutas de delivery ---------------------------------------------
@@ -386,6 +399,15 @@ async function deleteDatabase() {
     }
   }
 }
+async function deleteUploads() {
+  try {
+    await rm(UPLOADS_DIR, { recursive: true, force: true });
+    await mkdir(UPLOADS_DIR, { recursive: true });
+    console.log(`Carpeta uploads eliminada y recreada: ${UPLOADS_DIR}`);
+  } catch (err) {
+    console.error("Error al eliminar uploads:", err.message);
+  }
+}
 async function polling(db) {
   try {
     let lastBlock = await provider.getBlockNumber();
@@ -409,10 +431,11 @@ async function polling(db) {
     }
   } catch (err) {
     console.error(
-      "El nodo Hardhat parece estar caído. Eliminando base de datos...",
+      "El nodo Hardhat parece estar caído. Eliminando base de datos y uploads...",
       err.message,
     );
     await deleteDatabase();
+    await deleteUploads();
     console.error("Cerrando servidor por caída del nodo...");
     process.exit(1);
   }

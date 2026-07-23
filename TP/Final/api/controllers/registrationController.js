@@ -74,7 +74,7 @@ export async function register(req, res) {
     });
   }
 
-  const nonce = usuarioExistente.nonce ?? 0;
+  const nonce = usuarioExistente?.nonce ?? 0;
   //armado de la 712
   const message = {
     operation: "register",
@@ -175,7 +175,7 @@ export async function getTemporal(req, res) {
     if (record) {
       res.status(200).json({ address: record.address, name: record.name });
     } else {
-      res.status(200).json(null);
+      res.status(200).json({});
     }
   } catch (error) {
     console.error(error);

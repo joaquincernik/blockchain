@@ -10,7 +10,7 @@ import * as proposalRepository from "../database/repository/proposalRepository.j
 import * as deliveryRepository from "../database/repository/deliveryRepository.js";
 import { ERROR_REGISTRY } from "../utils/errors.js";
 import { domain, factoryContract, wallet } from "../api.js";
-import { verifyMerkleProofManual } from "../utils/merkel.js";
+import { verifyMerkleProofManual, createMerkleTreeManual } from "../utils/merkel.js";
 import { batchReverseResolve, reverseResolve } from "../utils/ens.js";
 
 const UPLOADS_DIR = path.resolve("uploads");
@@ -727,6 +727,21 @@ export async function deliverPostClose(req, res) {
       }
     }
 
+    // Verify completeness: rebuild Merkle tree from receipt data and compare root
+    const expectedLeaves = [
+      receipt.callId.toLowerCase(),
+      ethers.keccak256(ethers.toUtf8Bytes(receipt.data.title || "")),
+      ethers.keccak256(ethers.toUtf8Bytes(receipt.data.description || "")),
+      ...(receipt.data.files || []).map(f => f.hash.toLowerCase()),
+    ];
+    const rebuiltTree = createMerkleTreeManual(expectedLeaves);
+    if (rebuiltTree.proposalId !== proposalId.toLowerCase()) {
+      return res.status(ERROR_REGISTRY["DELIVERY_INTEGRITY_FAILED"].status).json({
+        id: "DELIVERY_INTEGRITY_FAILED",
+        message: "El recibo no coincide con la propuesta registrada. Faltan archivos o los datos fueron modificados.",
+      });
+    }
+
     // Verify uploaded files against receipt
     const db = getDb();
     const uploadedHashMap = {};
@@ -762,6 +777,16 @@ export async function deliverPostClose(req, res) {
           message: `La prueba de Merkle del archivo "${file.originalname}" no es válida`,
         });
       }
+    }
+
+    // Verify all promised files were delivered
+    const uploadedCount = (uploadedFiles || []).length;
+    const promisedCount = (receipt.data.files || []).length;
+    if (uploadedCount < promisedCount) {
+      return res.status(ERROR_REGISTRY["DELIVERY_INTEGRITY_FAILED"].status).json({
+        id: "DELIVERY_INTEGRITY_FAILED",
+        message: `Se entregaron ${uploadedCount} archivos de ${promisedCount} prometidos.`,
+      });
     }
 
     // All checks passed - register delivery on-chain

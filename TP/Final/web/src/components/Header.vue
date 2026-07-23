@@ -24,7 +24,7 @@
                     <RouterLink to="/tokens" class="text-gray-600 hover:text-red-600 transition-colors">
                         Tokens
                     </RouterLink>
-                    <RouterLink v-if="blockchain.account" to="/register-ens" class="text-gray-600 hover:text-red-600 transition-colors">
+                    <RouterLink v-if="blockchain.account && role !== 'admin'" to="/register-ens" class="text-gray-600 hover:text-red-600 transition-colors">
                         ENS
                     </RouterLink>
                 </nav>

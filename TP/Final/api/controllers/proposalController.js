@@ -1,5 +1,6 @@
 import path from "path";
 import fs from "fs";
+import { mkdir } from "fs/promises";
 import { fileURLToPath } from "url";
 import { ethers } from "ethers";
 import { getDb } from "../database/database.js";
@@ -7,6 +8,9 @@ import * as proposalRepository from "../database/repository/proposalRepository.j
 import { createMerkleTreeManual } from "../utils/merkel.js";
 import { ERROR_REGISTRY } from "../utils/errors.js";
 import { factoryContract } from "../api.js";
+import { reverseResolve } from "../utils/ens.js";
+
+const UPLOADS_DIR = path.resolve("uploads");
 
 const FACTORY_ABI_ADDRESS =
   "../../contracts/artifacts/contracts/CFPFactory.sol/CFPFactory.json";
@@ -190,6 +194,49 @@ export async function checkUserProposal(req, res) {
   }
 }
 
+function getReceiptPath(callEns, proposerEns) {
+  const safeCallEns = callEns.replace(/\./g, "_");
+  const safeProposerEns = proposerEns.replace(/\./g, "_");
+  return path.join(UPLOADS_DIR, safeCallEns, safeProposerEns, "recibo.json");
+}
+
+export async function storeReceipt(req, res) {
+  const { callId } = req.params;
+  const { receipt } = req.body;
+
+  if (!receipt || !receipt.proposalId || !receipt.callId) {
+    return res.status(400).json({ id: "MISSING_FIELD", message: "receipt inválido" });
+  }
+
+  try {
+    const callData = await factoryContract.calls(callId);
+    if (callData.creator === ethers.ZeroAddress) {
+      return res.status(404).json({ id: "CALLID_NOT_FOUND", message: "El llamado no existe" });
+    }
+
+    const cfpAbi = [
+      "function proposalData(bytes32) view returns (tuple(address sender, uint256 blockNumber, uint256 timestamp))",
+    ];
+    const cfp = new ethers.Contract(callData.cfp, cfpAbi, factoryContract.runner);
+    const pData = await cfp.proposalData(receipt.proposalId);
+    if (pData.timestamp === 0n) {
+      return res.status(404).json({ id: "PROPOSAL_NOT_FOUND", message: "La propuesta no existe on-chain" });
+    }
+
+    const callEns = await reverseResolve(callData.cfp) || callId;
+    const proposerEns = await reverseResolve(pData.sender) || pData.sender;
+    const receiptPath = getReceiptPath(callEns, proposerEns);
+
+    await mkdir(path.dirname(receiptPath), { recursive: true });
+    fs.writeFileSync(receiptPath, JSON.stringify(receipt, null, 2));
+
+    return res.status(200).json({ ok: true });
+  } catch (error) {
+    console.error(error);
+    return res.status(500).json({ id: "INTERNAL_ERROR", message: "Error interno" });
+  }
+}
+
 export async function getReceipt(req, res) {
   const { callId, address } = req.params;
   const db = getDb();
@@ -219,6 +266,15 @@ export async function getReceipt(req, res) {
 
     if (!proposalId) {
       return res.status(404).json({ id: "PROPOSAL_NOT_FOUND", message: "No se encontró propuesta para esta dirección" });
+    }
+
+    const callEns = await reverseResolve(callData.cfp) || callId;
+    const proposerEns = await reverseResolve(address) || address;
+    const receiptPath = getReceiptPath(callEns, proposerEns);
+
+    if (fs.existsSync(receiptPath)) {
+      const stored = JSON.parse(fs.readFileSync(receiptPath, "utf8"));
+      return res.status(200).json(stored);
     }
 
     const dbProposal = await proposalRepository.getProposalsDb(db, callId, proposalId);
