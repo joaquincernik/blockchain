@@ -70,6 +70,34 @@ def authorized_accounts():
     return created_accounts
 
 
+@pytest.fixture(scope="module")
+def created_calls(authorized_accounts):
+    factory, _ = get_factory_contract()
+    result = {}
+    for i, account in enumerate(authorized_accounts[:3]):
+        title = f"Created-{_run_id}-{i}"
+        description = f"Created call {_run_id}-{i}"
+        response = post_create(account, title, description)
+        assert response.status_code == 201, f"Failed to create call: {response.json()}"
+        call_id = make_call_id(title, description)
+        closing_time = int(time.time()) + 86400
+        _send_creator_tx(
+            account,
+            factory.functions.create(
+                bytes.fromhex(call_id[2:]),
+                closing_time,
+                ZERO_ADDRESS,
+                0,
+            )
+        )
+        result[call_id] = {
+            "account": account,
+            "title": title,
+            "description": description,
+        }
+    return result
+
+
 @pytest.fixture(scope="session")
 def verifier_contract():
     sol_path = os.path.join(TEST_DIR, "MerkleVerifier.sol")
@@ -790,6 +818,22 @@ def _send_owner_tx(fn) -> None:
         }
     )
     signed = owner.sign_transaction(tx)
+    tx_hash = w3_local.eth.send_raw_transaction(signed.raw_transaction)
+    w3_local.eth.wait_for_transaction_receipt(tx_hash)
+
+
+def _send_creator_tx(account: LocalAccount, fn) -> None:
+    w3_local = get_w3()
+    estimated_gas = fn.estimate_gas({"from": account.address})
+    tx = fn.build_transaction(
+        {
+            "from": account.address,
+            "nonce": w3_local.eth.get_transaction_count(account.address),
+            "gas": int(estimated_gas * 1.3),
+            "gasPrice": w3_local.to_wei("1", "gwei"),
+        }
+    )
+    signed = account.sign_transaction(tx)
     tx_hash = w3_local.eth.send_raw_transaction(signed.raw_transaction)
     w3_local.eth.wait_for_transaction_receipt(tx_hash)
 
