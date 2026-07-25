@@ -17,6 +17,9 @@ export const useEnsStore = defineStore("ens", () => {
   const txTotal = ref(0)
   const userEnsName = ref(null)
 
+  const userEnsTemporal = ref(null)
+  const callEnsTemporal = ref(null)
+
   const registryAbi = ref([])
   const resolverAbi = ref([])
   const fifsRegistrarAbi = ref([])
@@ -68,7 +71,92 @@ export const useEnsStore = defineStore("ens", () => {
     }
   }
 
-  async function registerUserENS(name) {
+  // --- ENS User Temporal helpers ---
+
+  async function saveUserEnsTemporal(name, step) {
+    try {
+      await axios.post(`${contract.apiUrl}/ens-user-temporal`, {
+        address: blockchain.account,
+        name,
+        step,
+      })
+      userEnsTemporal.value = { address: blockchain.account, name, step }
+    } catch { /* empty */ }
+  }
+
+  async function fetchUserEnsTemporal() {
+    if (!blockchain.account) {
+      userEnsTemporal.value = null
+      return null
+    }
+    try {
+      const res = await axios.get(`${contract.apiUrl}/ens-user-temporal/${blockchain.account}`)
+      userEnsTemporal.value = res.data?.name ? res.data : null
+      return userEnsTemporal.value
+    } catch {
+      userEnsTemporal.value = null
+      return null
+    }
+  }
+
+  async function deleteUserEnsTemporal() {
+    if (!blockchain.account) return
+    try {
+      await axios.delete(`${contract.apiUrl}/ens-user-temporal/${blockchain.account}`)
+    } catch { /* empty */ }
+    userEnsTemporal.value = null
+  }
+
+  // --- ENS Call Temporal helpers ---
+
+  async function saveCallEnsTemporal(callId, name, step) {
+    try {
+      await axios.post(`${contract.apiUrl}/ens-call-temporal`, {
+        callId,
+        creator: blockchain.account,
+        name,
+        step,
+      })
+      callEnsTemporal.value = { callId, creator: blockchain.account, name, step }
+    } catch { /* empty */ }
+  }
+
+  async function fetchCallEnsTemporal(callId) {
+    try {
+      const res = await axios.get(`${contract.apiUrl}/ens-call-temporal/${callId}`)
+      callEnsTemporal.value = res.data?.name ? res.data : null
+      return callEnsTemporal.value
+    } catch {
+      callEnsTemporal.value = null
+      return null
+    }
+  }
+
+  async function fetchCallEnsTemporalByAddress(address) {
+    try {
+      const res = await axios.get(`${contract.apiUrl}/ens-call-temporal-by-address/${address}`)
+      if (res.data && res.data.length > 0) {
+        callEnsTemporal.value = res.data[0]
+        return res.data[0]
+      }
+      callEnsTemporal.value = null
+      return null
+    } catch {
+      callEnsTemporal.value = null
+      return null
+    }
+  }
+
+  async function deleteCallEnsTemporal(callId) {
+    try {
+      await axios.delete(`${contract.apiUrl}/ens-call-temporal/${callId}`)
+    } catch { /* empty */ }
+    callEnsTemporal.value = null
+  }
+
+  // --- Registration flows ---
+
+  async function registerUserENS(name, { startStep = 1 } = {}) {
     if (!blockchain.signer || !registryAddress.value || !resolverAddress.value) {
       throw new Error("Faltan datos de configuración ENS o wallet no conectada")
     }
@@ -92,40 +180,54 @@ export const useEnsStore = defineStore("ens", () => {
       )
 
       const labelHash = ethers.keccak256(ethers.toUtf8Bytes(name))
-      txStep.value = "TX 1/4: Registrando nombre en la blockchain..."
-      txCurrent.value = 1
-      const tx1 = await fifsRegistrar.register(labelHash, blockchain.account)
-      await tx1.wait()
 
-      const nameNode = ethers.namehash(`${name}.usuarios.cfp`)
-      txStep.value = "TX 2/4: Configurando resolutor..."
-      txCurrent.value = 2
-      const tx2 = await registry.setResolver(nameNode, resolverAddress.value)
-      await tx2.wait()
-
-      const resolver = new ethers.Contract(
-        resolverAddress.value,
-        resolverAbi.value,
-        blockchain.signer,
-      )
-      txStep.value = "TX 3/4: Configurando resolución directa..."
-      txCurrent.value = 3
-      const tx3 = await resolver.setAddr(nameNode, blockchain.account)
-      await tx3.wait()
-
-      txStep.value = "TX 4/4: Configurando resolución inversa..."
-      txCurrent.value = 4
-      const reverseRegistrarAddress = await getReverseRegistrarAddress()
-      if (reverseRegistrarAddress) {
-        const reverseRegistrar = new ethers.Contract(
-          reverseRegistrarAddress,
-          reverseRegistrarAbi.value,
-          blockchain.signer,
-        )
-        const tx4 = await reverseRegistrar.setName(`${name}.usuarios.cfp`)
-        await tx4.wait()
+      if (startStep <= 1) {
+        txStep.value = "TX 1/4: Registrando nombre en la blockchain..."
+        txCurrent.value = 1
+        const tx1 = await fifsRegistrar.register(labelHash, blockchain.account)
+        await tx1.wait()
+        await saveUserEnsTemporal(name, 1)
       }
 
+      const nameNode = ethers.namehash(`${name}.usuarios.cfp`)
+
+      if (startStep <= 2) {
+        txStep.value = "TX 2/4: Configurando resolutor..."
+        txCurrent.value = 2
+        const tx2 = await registry.setResolver(nameNode, resolverAddress.value)
+        await tx2.wait()
+        await saveUserEnsTemporal(name, 2)
+      }
+
+      if (startStep <= 3) {
+        const resolver = new ethers.Contract(
+          resolverAddress.value,
+          resolverAbi.value,
+          blockchain.signer,
+        )
+        txStep.value = "TX 3/4: Configurando resolución directa..."
+        txCurrent.value = 3
+        const tx3 = await resolver.setAddr(nameNode, blockchain.account)
+        await tx3.wait()
+        await saveUserEnsTemporal(name, 3)
+      }
+
+      if (startStep <= 4) {
+        txStep.value = "TX 4/4: Configurando resolución inversa..."
+        txCurrent.value = 4
+        const reverseRegistrarAddress = await getReverseRegistrarAddress()
+        if (reverseRegistrarAddress) {
+          const reverseRegistrar = new ethers.Contract(
+            reverseRegistrarAddress,
+            reverseRegistrarAbi.value,
+            blockchain.signer,
+          )
+          const tx4 = await reverseRegistrar.setName(`${name}.usuarios.cfp`)
+          await tx4.wait()
+        }
+      }
+
+      await deleteUserEnsTemporal()
       userEnsName.value = `${name}.usuarios.cfp`
       return true
     } finally {
@@ -136,7 +238,7 @@ export const useEnsStore = defineStore("ens", () => {
     }
   }
 
-  async function registerCallENS(name) {
+  async function registerCallENS(name, { callId = null, startStep = 1 } = {}) {
     if (!blockchain.signer || !registryAddress.value || !resolverAddress.value) {
       throw new Error("Faltan datos de configuración ENS o wallet no conectada")
     }
@@ -159,8 +261,12 @@ export const useEnsStore = defineStore("ens", () => {
       )
 
       const labelHash = ethers.keccak256(ethers.toUtf8Bytes(name))
-      const tx1 = await fifsRegistrar.register(labelHash, blockchain.account)
-      await tx1.wait()
+
+      if (startStep <= 1) {
+        const tx1 = await fifsRegistrar.register(labelHash, blockchain.account)
+        await tx1.wait()
+        if (callId) await saveCallEnsTemporal(callId, name, 1)
+      }
 
       return true
     } finally {
@@ -198,32 +304,43 @@ export const useEnsStore = defineStore("ens", () => {
         blockchain.signer,
       )
 
-      txStep.value = `TX ${startStep}/${total}: Configurando resolutor...`
-      txCurrent.value = startStep
-      const tx1 = await registry.setResolver(nameNode, resolverAddress.value)
-      await tx1.wait()
+      const remaining = total - startStep + 1
+      let txNum = 1
 
-      const resolver = new ethers.Contract(
-        resolverAddress.value,
-        resolverAbi.value,
-        blockchain.signer,
-      )
-      txStep.value = `TX ${startStep + 1}/${total}: Configurando resolución directa...`
-      txCurrent.value = startStep + 1
-      const tx2 = await resolver.setAddr(nameNode, cfpAddress)
-      await tx2.wait()
+      if (startStep <= 1) {
+        txStep.value = `TX ${txNum}/${remaining}: Configurando resolutor...`
+        txCurrent.value = txNum++
+        const tx1 = await registry.setResolver(nameNode, resolverAddress.value)
+        await tx1.wait()
+        if (callId) await saveCallEnsTemporal(callId, name, 2)
+      }
 
-      txStep.value = `TX ${startStep + 2}/${total}: Configurando resolución inversa...`
-      txCurrent.value = startStep + 2
-      const reverseRegistrarAddress = await getReverseRegistrarAddress()
-      if (reverseRegistrarAddress) {
-        const factory = new ethers.Contract(
-          contract.factoryAddress,
-          contract.factoryABI,
+      if (startStep <= 2) {
+        const resolver = new ethers.Contract(
+          resolverAddress.value,
+          resolverAbi.value,
           blockchain.signer,
         )
-        const tx3 = await factory.configureCallENS(callId, fullEnsName, reverseRegistrarAddress)
-        await tx3.wait()
+        txStep.value = `TX ${txNum}/${remaining}: Configurando resolución directa...`
+        txCurrent.value = txNum++
+        const tx2 = await resolver.setAddr(nameNode, cfpAddress)
+        await tx2.wait()
+        if (callId) await saveCallEnsTemporal(callId, name, 3)
+      }
+
+      if (startStep <= 3) {
+        txStep.value = `TX ${txNum}/${remaining}: Configurando resolución inversa...`
+        txCurrent.value = txNum++
+        const reverseRegistrarAddress = await getReverseRegistrarAddress()
+        if (reverseRegistrarAddress) {
+          const factory = new ethers.Contract(
+            contract.factoryAddress,
+            contract.factoryABI,
+            blockchain.signer,
+          )
+          const tx3 = await factory.configureCallENS(callId, fullEnsName, reverseRegistrarAddress)
+          await tx3.wait()
+        }
       }
 
       return true
@@ -253,6 +370,8 @@ export const useEnsStore = defineStore("ens", () => {
     txCurrent,
     txTotal,
     userEnsName,
+    userEnsTemporal,
+    callEnsTemporal,
     registryAbi,
     resolverAbi,
     fifsRegistrarAbi,
@@ -265,5 +384,12 @@ export const useEnsStore = defineStore("ens", () => {
     registerCallENS,
     configureCallENS,
     fetchUserEnsName,
+    fetchUserEnsTemporal,
+    deleteUserEnsTemporal,
+    saveUserEnsTemporal,
+    fetchCallEnsTemporal,
+    fetchCallEnsTemporalByAddress,
+    deleteCallEnsTemporal,
+    saveCallEnsTemporal,
   }
 })

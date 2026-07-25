@@ -10,7 +10,7 @@
 
     <div v-if="loadingCall" class="text-gray-500">Cargando información del llamado…</div>
 
-    <template v-else-if="!submitted && !alreadySubmitted">
+    <template v-else-if="!submitted">
       <div v-if="hasGuarantee"
         class="px-4 py-3 bg-amber-50 border border-amber-300 text-amber-900 text-sm rounded-lg mb-4">
         <strong>Llamado con garantía</strong> — La presentación no es anónima. Se depositarán
@@ -45,7 +45,16 @@
           class="text-amber-700 underline ml-1">Comprar tokens</RouterLink>
       </div>
 
-      <div v-if="userEnsChecked && userHasEns" class="bg-white border border-gray-200 rounded-lg p-6 max-w-lg space-y-4">
+      <div v-if="proposalTemporal"
+        class="px-4 py-3 bg-blue-50 border border-blue-200 text-blue-800 text-sm rounded-lg mb-4">
+        Tenés una propuesta con garantía pendiente de registración en el llamado.
+        <button @click="resumeProposal" :disabled="submitting"
+          class="ml-2 font-medium text-blue-900 hover:text-blue-950 underline disabled:opacity-50">
+          {{ submitting ? txStep : 'Completar registro →' }}
+        </button>
+      </div>
+
+      <div v-if="userEnsChecked && userHasEns && !alreadySubmitted" class="bg-white border border-gray-200 rounded-lg p-6 max-w-lg space-y-4">
         <div class="text-sm text-gray-500 mb-2">
           Llamado:
           <span v-if="showCallAddress" class="font-mono text-xs text-gray-700">{{ cfpAddress }}</span>
@@ -184,6 +193,7 @@ const tokenBalance = ref(0n)
 const userHasEns = ref(false)
 const userEnsChecked = ref(false)
 const alreadySubmitted = ref(false)
+const proposalTemporal = ref(null)
 
 const canSubmit = computed(() => {
   if (!callId.value || !title.value.trim()) return false
@@ -277,9 +287,22 @@ async function handleSubmit() {
       const tx2 = await cfp.depositGuarantee(blockchain.account)
       await tx2.wait()
 
+      try {
+        await axios.post(`${contract.apiUrl}/proposal-temporal`, {
+          proposalId,
+          callId: callId.value.toLowerCase(),
+          address: blockchain.account,
+          step: 1,
+        })
+      } catch { /* temporal is best-effort */ }
+
       txStep.value = "TX 3/3: Registrando propuesta..."
       const tx3 = await cfp.submitProposalWithGuarantee(proposalId)
       const receipt3 = await tx3.wait()
+
+      try {
+        await axios.delete(`${contract.apiUrl}/proposal-temporal/${proposalId}`)
+      } catch { /* temporal cleanup is best-effort */ }
 
       receipt.value = {
         version: "1",
@@ -337,7 +360,7 @@ async function handleSubmit() {
     submitted.value = true
   } catch (err) {
     if (err.code === "ACTION_REJECTED" || err.code === 4001) {
-      submitError.value = "Transacción rechazada en MetaMask"
+      window.location.reload()
     } else if (err.response?.data?.message) {
       submitError.value = err.response.data.message
     } else {
@@ -353,6 +376,70 @@ async function handleSubmit() {
       } else {
         submitError.value = msg || "Error al registrar la propuesta"
       }
+    }
+  } finally {
+    submitting.value = false
+    txStep.value = ""
+  }
+}
+
+async function resumeProposal() {
+  const temp = proposalTemporal.value
+  if (!temp || !blockchain.signer) return
+
+  submitting.value = true
+  submitError.value = null
+
+  try {
+    txStep.value = "TX 3/3: Registrando propuesta..."
+    const cfpAbi = [
+      "function submitProposalWithGuarantee(bytes32 proposal)"
+    ]
+    const cfp = new ethers.Contract(cfpAddress.value, cfpAbi, blockchain.signer)
+    const tx3 = await cfp.submitProposalWithGuarantee(temp.proposalId)
+    const receipt3 = await tx3.wait()
+
+    try {
+      await axios.delete(`${contract.apiUrl}/proposal-temporal/${temp.proposalId}`)
+    } catch { /* temporal cleanup is best-effort */ }
+
+    receipt.value = {
+      version: "1",
+      timestamp: new Date().toISOString(),
+      callId: callId.value.toLowerCase(),
+      proposalId: temp.proposalId,
+      txHash: receipt3.hash,
+      blockNumber: receipt3.blockNumber,
+      data: {
+        title: title.value.trim(),
+        description: description.value.trim(),
+        files: files.value.map(f => ({ name: f.name, hash: f.hash })),
+      },
+      proof: {},
+    }
+
+    try {
+      await axios.post(`${contract.apiUrl}/calls/${callId.value}/store-receipt`, { receipt: receipt.value })
+    } catch { /* store-receipt is best-effort */ }
+
+    try {
+      await axios.post(`${contract.apiUrl}/proposal-sync`, {
+        callId: callId.value.toLowerCase(),
+        proposalId: temp.proposalId,
+        title: title.value.trim(),
+        description: description.value.trim(),
+        files: files.value.map(f => ({ name: f.name, hash: f.hash })),
+      })
+    } catch { /* sync is best-effort */ }
+
+    proposalTemporal.value = null
+    submitted.value = true
+  } catch (err) {
+    if (err.code === "ACTION_REJECTED" || err.code === 4001) {
+      window.location.reload()
+    } else {
+      const msg = err.reason || err.data?.message || err.message || ""
+      submitError.value = msg || "Error al completar la propuesta"
     }
   } finally {
     submitting.value = false
@@ -395,6 +482,15 @@ onMounted(async () => {
         const checkRes = await axios.get(`${contract.apiUrl}/calls/${callId.value}/check-proposal/${account.value}`)
         alreadySubmitted.value = checkRes.data.hasProposal
       } catch { /* empty */ }
+
+      if (!alreadySubmitted.value && hasGuarantee.value) {
+        try {
+          const tempRes = await axios.get(`${contract.apiUrl}/proposal-temporal/${callId.value}/${account.value}`)
+          if (tempRes.data && tempRes.data.proposalId) {
+            proposalTemporal.value = tempRes.data
+          }
+        } catch { /* empty */ }
+      }
     }
     userEnsChecked.value = true
   } catch {

@@ -41,8 +41,8 @@
       <div v-if="step === 'idle'">
         <label class="block text-sm font-medium text-gray-700 mb-1">Nombre deseado</label>
         <div class="flex gap-2">
-          <input v-model="ensName" type="text" placeholder="mi nombre"
-            class="flex-1 px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-red-500 focus:border-red-500" />
+          <input v-model="ensName" type="text" placeholder="mi nombre" :disabled="!!userEnsTemporal"
+            class="flex-1 px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-red-500 focus:border-red-500 disabled:bg-gray-100 disabled:text-gray-500" />
           <span class="flex items-center px-3 py-2 bg-gray-100 border border-gray-300 rounded-lg text-sm text-gray-500">
             .usuarios.cfp
           </span>
@@ -97,18 +97,24 @@ const step = ref("idle")
 const registerError = ref(null)
 const registerSuccess = ref(false)
 const alreadyRegistered = ref(false)
+const userEnsTemporal = ref(null)
 
 const ensLoading = computed(() => ens.loading)
 
 watch(account, async () => {
   if (!account.value) {
     alreadyRegistered.value = false
+    userEnsTemporal.value = null
     return
   }
   await ens.fetchConfig()
   const name = await ens.reverseResolve(account.value)
   if (name && name.endsWith(".usuarios.cfp")) {
     alreadyRegistered.value = true
+  }
+  userEnsTemporal.value = await ens.fetchUserEnsTemporal()
+  if (userEnsTemporal.value) {
+    ensName.value = userEnsTemporal.value.name
   }
 }, { immediate: true })
 
@@ -118,11 +124,16 @@ watch(ensName, async (val) => {
     nameAvailable.value = false
     return
   }
+  if (userEnsTemporal.value && val === userEnsTemporal.value.name) {
+    nameAvailable.value = true
+    return
+  }
   checkingName.value = true
   try {
-    nameAvailable.value = await ens.checkNameAvailable(val, "usuarios.cfp")
+    const available = await ens.checkNameAvailable(val, "usuarios.cfp")
+    nameAvailable.value = available || (userEnsTemporal.value && userEnsTemporal.value.name === val)
   } catch {
-    nameAvailable.value = false
+    nameAvailable.value = !!(userEnsTemporal.value && userEnsTemporal.value.name === val)
   } finally {
     checkingName.value = false
   }
@@ -136,7 +147,10 @@ async function handleRegister() {
 
   try {
     step.value = "registering"
-    await ens.registerUserENS(ensName.value.trim())
+    const opts = userEnsTemporal.value && userEnsTemporal.value.name === ensName.value.trim()
+      ? { startStep: userEnsTemporal.value.step + 1 }
+      : {}
+    await ens.registerUserENS(ensName.value.trim(), opts)
 
     registerSuccess.value = true
     alreadyRegistered.value = true

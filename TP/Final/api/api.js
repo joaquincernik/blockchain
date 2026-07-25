@@ -23,6 +23,7 @@ import {
 import * as cfpController from "./controllers/cfpController.js";
 import * as registrationController from "./controllers/registrationController.js";
 import * as proposalController from "./controllers/proposalController.js";
+import * as ensController from "./controllers/ensController.js";
 import {
   initENS,
   resolveName,
@@ -209,6 +210,54 @@ app.get("/ens/batch-reverse", async (req, res) => {
   }
   res.status(200).json(obj);
 });
+// Rutas de ENS Temporal ------------------------------------------------
+app.post(
+  "/ens-user-temporal",
+  validateHeader,
+  (req, res, next) => {
+    if (!req.body) return res.status(400).json({ id: "MISSING_FIELD", message: "Campo requerido ausente" });
+    const { address, name, step } = req.body;
+    if (!address || !name || step === undefined || step === null)
+      return res.status(400).json({ id: "MISSING_FIELD", message: "Campo requerido ausente" });
+    next();
+  },
+  ensController.saveUserTemporal,
+);
+app.get(
+  "/ens-user-temporal/:address",
+  validateAddressParam,
+  ensController.getUserTemporal,
+);
+app.delete(
+  "/ens-user-temporal/:address",
+  validateAddressParam,
+  ensController.deleteUserTemporal,
+);
+app.post(
+  "/ens-call-temporal",
+  validateHeader,
+  (req, res, next) => {
+    if (!req.body) return res.status(400).json({ id: "MISSING_FIELD", message: "Campo requerido ausente" });
+    const { callId, creator, name, step } = req.body;
+    if (!callId || !creator || !name || step === undefined || step === null)
+      return res.status(400).json({ id: "MISSING_FIELD", message: "Campo requerido ausente" });
+    next();
+  },
+  ensController.saveCallTemporal,
+);
+app.get(
+  "/ens-call-temporal/:callId",
+  ensController.getCallTemporal,
+);
+app.get(
+  "/ens-call-temporal-by-address/:address",
+  validateAddressParam,
+  ensController.getCallTemporalByCreator,
+);
+app.delete(
+  "/ens-call-temporal/:callId",
+  ensController.deleteCallTemporal,
+);
 //---------------------------------------------------
 
 // Rutas de registration -----------------------------
@@ -311,6 +360,27 @@ app.post(
   "/calls/:callId/store-receipt",
   validateHeader,
   proposalController.storeReceipt,
+);
+
+app.post(
+  "/proposal-temporal",
+  validateHeader,
+  (req, res, next) => {
+    if (!req.body) return res.status(400).json({ id: "MISSING_FIELD", message: "Campo requerido ausente" });
+    const { proposalId, callId, address, step } = req.body;
+    if (!proposalId || !callId || !address || step === undefined || step === null)
+      return res.status(400).json({ id: "MISSING_FIELD", message: "Campo requerido ausente" });
+    next();
+  },
+  proposalController.saveProposalTemporal,
+);
+app.get(
+  "/proposal-temporal/:callId/:address",
+  proposalController.getProposalTemporal,
+);
+app.delete(
+  "/proposal-temporal/:proposalId",
+  proposalController.deleteProposalTemporal,
 );
 
 // Rutas de delivery ---------------------------------------------

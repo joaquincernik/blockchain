@@ -5,6 +5,7 @@ import { fileURLToPath } from "url";
 import { ethers } from "ethers";
 import { getDb } from "../database/database.js";
 import * as proposalRepository from "../database/repository/proposalRepository.js";
+import * as proposalTemporalRepository from "../database/repository/proposalTemporalRepository.js";
 import { createMerkleTreeManual } from "../utils/merkel.js";
 import { ERROR_REGISTRY } from "../utils/errors.js";
 import { factoryContract } from "../api.js";
@@ -296,5 +297,74 @@ export async function getReceipt(req, res) {
   } catch (error) {
     console.error(error);
     return res.status(500).json({ id: "INTERNAL_ERROR", message: "Error interno" });
+  }
+}
+
+// --- Proposal Temporal ---
+
+export async function saveProposalTemporal(req, res) {
+  const { proposalId, callId, address, step } = req.body;
+  const db = getDb();
+
+  try {
+    await proposalTemporalRepository.insertProposalTemporalDb(
+      db,
+      proposalId,
+      callId,
+      address,
+      step,
+    );
+    res.status(200).json({ id: "OK" });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({
+      id: "INTERNAL_ERROR",
+      message: "Error interno",
+    });
+  }
+}
+
+export async function getProposalTemporal(req, res) {
+  const { callId, address } = req.params;
+  const db = getDb();
+
+  try {
+    const record = await proposalTemporalRepository.getProposalTemporalByAddressAndCallDb(
+      db,
+      address,
+      callId,
+    );
+    if (record) {
+      res.status(200).json({
+        proposalId: record.proposalId,
+        callId: record.callId,
+        address: record.address,
+        step: record.step,
+      });
+    } else {
+      res.status(200).json({});
+    }
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({
+      id: "INTERNAL_ERROR",
+      message: "Error interno",
+    });
+  }
+}
+
+export async function deleteProposalTemporal(req, res) {
+  const { proposalId } = req.params;
+  const db = getDb();
+
+  try {
+    await proposalTemporalRepository.deleteProposalTemporalDb(db, proposalId);
+    res.status(200).json({ id: "OK" });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({
+      id: "INTERNAL_ERROR",
+      message: "Error interno",
+    });
   }
 }
