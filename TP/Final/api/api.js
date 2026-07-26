@@ -1,38 +1,9 @@
 import express from "express";
 import path from "path";
-import fs from "fs";
 import { unlink, rm, mkdir } from "fs/promises";
-import { fileURLToPath } from "url";
 import { ethers } from "ethers";
 import cors from "cors";
-import {
-  validateAddress,
-  validateHeader,
-  validateCallId,
-  validatePresenceCreate,
-  validatePresenceRegister,
-  validatePresenceRegisterProposal,
-  validateBytesLengthDescription,
-  validateBytesLengthTitle,
-  validateBytesName,
-  validateFiles,
-  validateAddressParam,
-  validateProposalFormat,
-  validatePresenceRegistrationPatch,
-} from "./middlewares/middlewares.js";
-import * as cfpController from "./controllers/cfpController.js";
-import * as registrationController from "./controllers/registrationController.js";
-import * as proposalController from "./controllers/proposalController.js";
-import * as ensController from "./controllers/ensController.js";
-import {
-  initENS,
-  resolveName,
-  reverseResolve,
-  isNameRegistered,
-  batchReverseResolve,
-  getRegistryAddress,
-  getResolverAddress,
-} from "./utils/ens.js";
+import { initENS } from "./utils/ens.js";
 
 import { initDb, closeDb } from "./database/database.js";
 import * as callsRepository from "./database/repository/callsRepository.js";
@@ -60,15 +31,7 @@ const CFP_ENS_RESOLVER = process.env.CFP_ENS_RESOLVER;
 // Variable Token
 const CFP_TOKEN_ADDRESS = process.env.CFP_TOKEN_ADDRESS;
 
-//obtenemos la direccion
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-function loadAbi(relPath) {
-  const raw = fs.readFileSync(path.join(__dirname, relPath), "utf8");
-  return JSON.parse(raw).abi;
-}
-
+import { loadAbi } from "./utils/loadAbi.js";
 const factoryABI = loadAbi("../contracts/artifacts/contracts/CFPFactory.sol/CFPFactory.json");
 const cfpABI = loadAbi("../contracts/artifacts/contracts/CFP.sol/CFP.json");
 const tokenABI = loadAbi("../contracts/artifacts/contracts/CFPToken.sol/CFPToken.json");
@@ -104,297 +67,18 @@ if (CFP_ENS_REGISTRY && CFP_ENS_RESOLVER) {
   initENS(provider, CFP_ENS_REGISTRY, ensRegistryAbi, CFP_ENS_RESOLVER, ensResolverAbi);
 }
 
-// Rutas de CFP --------------------------
-app.post(
-  "/create",
-  validateHeader,
-  validatePresenceCreate,
-  validateCallId,
-  validateBytesLengthTitle,
-  validateBytesLengthDescription,
-  cfpController.create,
-);
-app.get("/calls", cfpController.callsGetAll);
-app.get(
-  "/my-calls/:address",
-  validateAddressParam,
-  cfpController.getMyCalls,
-);
-app.get("/calls/:call_id", cfpController.callId);
-app.post(
-  "/call-temporal",
-  validateHeader,
-  (req, res, next) => {
-    if (!req.body) return res.status(400).json({ id: "MISSING_FIELD", message: "Campo requerido ausente" });
-    const { callId, creator, title, description, closingTimestamp } = req.body;
-    if (!callId || !creator || !title || !description || !closingTimestamp)
-      return res.status(400).json({ id: "MISSING_FIELD", message: "Campo requerido ausente" });
-    next();
-  },
-  cfpController.saveCallTemporal,
-);
-app.get(
-  "/calls-temporal/:address",
-  validateAddressParam,
-  cfpController.getCallsTemporal,
-);
-app.post(
-  "/verify-proof",
-  validateHeader,
-  validateProposalFormat,
-  cfpController.verifyMerkel,
-);
-app.get("/closing-time/:call_id", cfpController.closingTime);
-app.get("/contract-address", cfpController.contractAddress);
-app.get("/contract-abi", (req, res) => {
-  res.status(200).json({
-    factoryABI,
-  });
-}); // NEWWWW
-app.get("/contract-owner", cfpController.contractOwner);
+// Rutas ---------------------------------------------------------
+import createCfpRoutes from "./routes/cfpRoutes.js";
+import createEnsRoutes from "./routes/ensRoutes.js";
+import createRegistrationRoutes from "./routes/registrationRoutes.js";
+import createProposalRoutes from "./routes/proposalRoutes.js";
+import createDeliveryRoutes from "./routes/deliveryRoutes.js";
 
-// Token config
-let tokenContract = null;
-if (CFP_TOKEN_ADDRESS) {
-  tokenContract = new ethers.Contract(CFP_TOKEN_ADDRESS, tokenABI, provider);
-}
-app.get("/token/config", (req, res) => {
-  if (!tokenContract) {
-    return res.status(200).json({ address: null, price: null, abi: [] });
-  }
-  res.status(200).json({
-    address: CFP_TOKEN_ADDRESS,
-    abi: tokenABI,
-  });
-});
-
-// Rutas de ENS ---------------------------------------------------------
-app.get("/ens/config", (req, res) => {
-  res.status(200).json({
-    registry: getRegistryAddress(),
-    resolver: getResolverAddress(),
-  });
-});
-app.get("/ens/abis", (req, res) => {
-  res.status(200).json({
-    registry: ensRegistryAbi,
-    resolver: ensResolverAbi,
-    fifsRegistrar: loadAbi("../contracts/artifacts/contracts/FIFSRegistrar.sol/FIFSRegistrar.json"),
-    reverseRegistrar: loadAbi("../contracts/artifacts/contracts/ReverseRegistrar.sol/ReverseRegistrar.json"),
-  });
-});
-app.get("/ens/resolve/:name", async (req, res) => {
-  const name = req.params.name;
-  const address = await resolveName(name);
-  res.status(200).json({ name, address: address || null });
-});
-app.get("/ens/reverse/:address", async (req, res) => {
-  const address = req.params.address;
-  const name = await reverseResolve(address);
-  res.status(200).json({ address, name: name || null });
-});
-app.get("/ens/check/:name", async (req, res) => {
-  const name = req.params.name;
-  const registered = await isNameRegistered(name);
-  res.status(200).json({ name, registered });
-});
-app.get("/ens/batch-reverse", async (req, res) => {
-  const addresses = (req.query.addresses || "").split(",").filter(Boolean);
-  if (addresses.length === 0) {
-    return res.status(200).json({});
-  }
-  const results = await batchReverseResolve(addresses);
-  const obj = {};
-  for (const [addr, name] of results) {
-    obj[addr] = name;
-  }
-  res.status(200).json(obj);
-});
-// Rutas de ENS Temporal ------------------------------------------------
-app.post(
-  "/ens-user-temporal",
-  validateHeader,
-  (req, res, next) => {
-    if (!req.body) return res.status(400).json({ id: "MISSING_FIELD", message: "Campo requerido ausente" });
-    const { address, name, step } = req.body;
-    if (!address || !name || step === undefined || step === null)
-      return res.status(400).json({ id: "MISSING_FIELD", message: "Campo requerido ausente" });
-    next();
-  },
-  ensController.saveUserTemporal,
-);
-app.get(
-  "/ens-user-temporal/:address",
-  validateAddressParam,
-  ensController.getUserTemporal,
-);
-app.delete(
-  "/ens-user-temporal/:address",
-  validateAddressParam,
-  ensController.deleteUserTemporal,
-);
-app.post(
-  "/ens-call-temporal",
-  validateHeader,
-  (req, res, next) => {
-    if (!req.body) return res.status(400).json({ id: "MISSING_FIELD", message: "Campo requerido ausente" });
-    const { callId, creator, name, step } = req.body;
-    if (!callId || !creator || !name || step === undefined || step === null)
-      return res.status(400).json({ id: "MISSING_FIELD", message: "Campo requerido ausente" });
-    next();
-  },
-  ensController.saveCallTemporal,
-);
-app.get(
-  "/ens-call-temporal/:callId",
-  ensController.getCallTemporal,
-);
-app.get(
-  "/ens-call-temporal-by-address/:address",
-  validateAddressParam,
-  ensController.getCallTemporalByCreator,
-);
-app.delete(
-  "/ens-call-temporal/:callId",
-  ensController.deleteCallTemporal,
-);
-//---------------------------------------------------
-
-// Rutas de registration -----------------------------
-app.post(
-  "/register",
-  validateHeader,
-  validatePresenceRegister,
-  validateBytesName,
-  validateAddress,
-  registrationController.register,
-);
-app.get(
-  "/authorized/:address",
-  validateAddressParam,
-  registrationController.authorizedAddress,
-);
-app.get(
-  "/registrations/:address",
-  validateAddressParam,
-  registrationController.registrationsGet,
-);
-app.get("/registrations", registrationController.registrationsGetAll);
-app.patch(
-  "/registrations/:address",
-  validateHeader,
-  validateAddressParam,
-  validatePresenceRegistrationPatch,
-  validateBytesName,
-  registrationController.registrationsPatch,
-);
-app.get("/admin/nonce", registrationController.getAdminNonce);
-app.get("/admin/address", registrationController.getAdminAddress);
-app.get("/admin/pending-creators", registrationController.getPendingCreators);
-app.get("/admin/creators", registrationController.adminCreators);
-app.get("/creators", registrationController.creatorsGetAll);
-app.post(
-  "/register-temporal",
-  validateHeader,
-  validateAddress,
-  validateBytesName,
-  registrationController.registerTemporal,
-);
-app.get(
-  "/register-temporal/:address",
-  validateAddressParam,
-  registrationController.getTemporal,
-);
-app.post(
-  "/authorize/:address",
-  validateHeader,
-  validateAddressParam,
-  registrationController.authorize,
-);
-app.post(
-  "/unauthorize/:address",
-  validateHeader,
-  validateAddressParam,
-  registrationController.unauthorize,
-);
-//---------------------------------------------------------------------
-
-//rutas de proposal ----------------------------------------------
-app.post(
-  "/register-proposal",
-  validateHeader,
-  validatePresenceRegisterProposal,
-  validateCallId,
-  validateBytesLengthTitle,
-  validateBytesLengthDescription,
-  validateFiles,
-  proposalController.registerProposal,
-);
-app.get("/proposal-data/:call_id/:proposal", cfpController.proposalData);
-app.post(
-  "/proposal-sync",
-  validateHeader,
-  validateCallId,
-  proposalController.syncProposal,
-);
-app.post(
-  "/build-proposal",
-  validateHeader,
-  validatePresenceRegisterProposal,
-  validateCallId,
-  validateBytesLengthTitle,
-  validateBytesLengthDescription,
-  validateFiles,
-  proposalController.buildProposal,
-);
-app.get(
-  "/calls/:callId/check-proposal/:address",
-  validateAddressParam,
-  proposalController.checkUserProposal,
-);
-app.get(
-  "/calls/:callId/receipt/:address",
-  proposalController.getReceipt,
-);
-app.post(
-  "/calls/:callId/store-receipt",
-  validateHeader,
-  proposalController.storeReceipt,
-);
-
-app.post(
-  "/proposal-temporal",
-  validateHeader,
-  (req, res, next) => {
-    if (!req.body) return res.status(400).json({ id: "MISSING_FIELD", message: "Campo requerido ausente" });
-    const { proposalId, callId, address, step } = req.body;
-    if (!proposalId || !callId || !address || step === undefined || step === null)
-      return res.status(400).json({ id: "MISSING_FIELD", message: "Campo requerido ausente" });
-    next();
-  },
-  proposalController.saveProposalTemporal,
-);
-app.get(
-  "/proposal-temporal/:callId/:address",
-  proposalController.getProposalTemporal,
-);
-app.delete(
-  "/proposal-temporal/:proposalId",
-  proposalController.deleteProposalTemporal,
-);
-
-// Rutas de delivery ---------------------------------------------
-const deliveryUpload = cfpController.upload.fields([
-  { name: "receipt", maxCount: 1 },
-  { name: "files" },
-]);
-
-app.post("/deliver/:callId", deliveryUpload, cfpController.deliverPostClose);
-app.get("/calls/:callId/status", cfpController.callStatus);
-app.get("/deliveries/:callId", cfpController.getCallDeliveries);
-app.get("/deliveries/:callId/proposals", cfpController.getCallProposalsForDelivery);
-app.get("/files/:callId/:proposalId", cfpController.getProposalFiles);
-app.get("/files/:callId/:proposalId/:filename", cfpController.getFile);
+app.use(createCfpRoutes({ factoryABI, CFP_TOKEN_ADDRESS, tokenABI }));
+app.use(createEnsRoutes({ ensRegistryAbi, ensResolverAbi }));
+app.use(createRegistrationRoutes());
+app.use(createProposalRoutes());
+app.use(createDeliveryRoutes());
 
 async function handle(evt, db) {
   try {
