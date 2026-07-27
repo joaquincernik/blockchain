@@ -6,25 +6,137 @@
       </RouterLink>
     </div>
 
-    <h1 class="text-2xl font-title font-bold text-gray-900 mb-6">Registrar Nombre ENS</h1>
+    <h1 class="text-2xl font-title font-bold text-gray-900 mb-6">Panel ENS</h1>
 
     <div v-if="!account" class="px-4 py-3 bg-yellow-50 border border-yellow-200 text-yellow-800 text-sm rounded-lg">
-      Conectá tu wallet para registrar un nombre ENS.
+      Conectá tu wallet para acceder al panel ENS.
     </div>
 
     <div v-else-if="role === 'admin'" class="px-4 py-3 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg">
       La cuenta administradora no puede registrar nombres de usuario.
     </div>
 
-    <div v-else-if="alreadyRegistered" class="space-y-4">
-      <div class="px-4 py-3 bg-green-50 border border-green-200 text-green-700 text-sm rounded-lg">
-        Ya tenés un nombre ENS registrado: <strong>{{ ensName }}</strong>
+    <!-- ─── Dashboard when registered ─── -->
+    <div v-else-if="alreadyRegistered" class="space-y-6">
+
+      <!-- Identity -->
+      <div class="bg-white border border-gray-200 rounded-lg p-6 max-w-lg space-y-3">
+        <h2 class="text-sm font-semibold text-gray-700 uppercase tracking-wide">Identidad</h2>
+        <div class="space-y-2 text-sm">
+          <div class="flex items-center gap-2">
+            <span class="text-gray-500 w-20">Nombre:</span>
+            <span class="font-semibold text-gray-900">{{ ensName }}</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="text-gray-500 w-20">Address:</span>
+            <span class="font-mono text-xs text-gray-700 break-all">{{ account }}</span>
+            <button @click="copyAddress"
+              class="text-xs text-gray-400 hover:text-gray-600 underline shrink-0">
+              {{ copied ? 'Copiado' : 'Copiar' }}
+            </button>
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="text-gray-500 w-20">Dominio:</span>
+            <span class="text-gray-700">usuarios.cfp</span>
+          </div>
+        </div>
       </div>
-      <RouterLink to="/register" class="text-red-600 hover:text-red-700 text-sm underline">
-        Continuar con el registro como creador &rarr;
-      </RouterLink>
+
+      <!-- EIP-165 Interface Support -->
+      <div class="bg-white border border-gray-200 rounded-lg p-6 max-w-lg space-y-3">
+        <h2 class="text-sm font-semibold text-gray-700 uppercase tracking-wide">Interfaces del Resolver</h2>
+        <p class="text-xs text-gray-500">EIP-165: detección de interfaces soportadas por el resolutor.</p>
+        <div class="space-y-1 text-sm">
+          <div class="flex items-center gap-2">
+            <span :class="interfaces.addr ? 'text-green-600' : 'text-red-400'">
+              {{ interfaces.addr ? '✓' : '✗' }}
+            </span>
+            <span class="text-gray-700">IAddrResolver</span>
+            <span class="text-gray-400 font-mono text-xs">0xeec17cde</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <span :class="interfaces.text ? 'text-green-600' : 'text-red-400'">
+              {{ interfaces.text ? '✓' : '✗' }}
+            </span>
+            <span class="text-gray-700">ITextResolver</span>
+            <span class="text-gray-400 font-mono text-xs">0x4920eeb0</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <span :class="interfaces.name ? 'text-green-600' : 'text-red-400'">
+              {{ interfaces.name ? '✓' : '✗' }}
+            </span>
+            <span class="text-gray-700">INameResolver</span>
+            <span class="text-gray-400 font-mono text-xs">0x1e281622</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Text Records -->
+      <div v-if="interfaces.text" class="bg-white border border-gray-200 rounded-lg p-6 max-w-lg space-y-4">
+        <h2 class="text-sm font-semibold text-gray-700 uppercase tracking-wide">Registros de texto</h2>
+        <p class="text-xs text-gray-500">Información asociada a tu nombre ENS (EIP-634).</p>
+
+        <div v-if="textError" class="px-3 py-2 bg-red-50 border border-red-200 text-red-700 text-xs rounded-lg">
+          {{ textError }}
+        </div>
+        <div v-if="textSuccess" class="px-3 py-2 bg-green-50 border border-green-200 text-green-700 text-xs rounded-lg">
+          {{ textSuccess }}
+        </div>
+
+        <!-- Email -->
+        <div class="space-y-1">
+          <label class="block text-xs font-medium text-gray-600">Email</label>
+          <div class="flex gap-2">
+            <input v-model="textFields.email" type="email" placeholder="tu@email.com"
+              class="flex-1 px-3 py-1.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-red-500 focus:border-red-500" />
+            <button @click="saveTextRecord('email', textFields.email)"
+              :disabled="savingField === 'email' || !textFields.email.trim()"
+              class="px-3 py-1.5 bg-red-600 text-white text-xs rounded-lg hover:bg-red-700 disabled:opacity-50 transition-colors">
+              {{ savingField === 'email' ? 'Guardando…' : 'Guardar' }}
+            </button>
+          </div>
+        </div>
+
+        <!-- URL -->
+        <div class="space-y-1">
+          <label class="block text-xs font-medium text-gray-600">URL</label>
+          <div class="flex gap-2">
+            <input v-model="textFields.url" type="url" placeholder="https://..."
+              class="flex-1 px-3 py-1.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-red-500 focus:border-red-500" />
+            <button @click="saveTextRecord('url', textFields.url)"
+              :disabled="savingField === 'url' || !textFields.url.trim()"
+              class="px-3 py-1.5 bg-red-600 text-white text-xs rounded-lg hover:bg-red-700 disabled:opacity-50 transition-colors">
+              {{ savingField === 'url' ? 'Guardando…' : 'Guardar' }}
+            </button>
+          </div>
+        </div>
+
+        <!-- Description -->
+        <div class="space-y-1">
+          <label class="block text-xs font-medium text-gray-600">Descripción</label>
+          <div class="flex gap-2 items-start">
+            <textarea v-model="textFields.description" rows="2" placeholder="Breve descripción..."
+              class="flex-1 px-3 py-1.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-red-500 focus:border-red-500" />
+            <button @click="saveTextRecord('description', textFields.description)"
+              :disabled="savingField === 'description' || !textFields.description.trim()"
+              class="px-3 py-1.5 bg-red-600 text-white text-xs rounded-lg hover:bg-red-700 disabled:opacity-50 transition-colors mt-0.5">
+              {{ savingField === 'description' ? 'Guardando…' : 'Guardar' }}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Action -->
+      <div class="bg-white border border-gray-200 rounded-lg p-6 max-w-lg">
+        <RouterLink to="/register"
+          class="inline-flex items-center gap-1 px-4 py-2 bg-red-600 text-white text-sm rounded-lg hover:bg-red-700 transition-colors">
+          Continuar con el registro como creador
+          <span>&rarr;</span>
+        </RouterLink>
+      </div>
     </div>
 
+    <!-- ─── Registration form ─── -->
     <div v-else class="bg-white border border-gray-200 rounded-lg p-6 max-w-lg space-y-4">
       <p class="text-sm text-gray-600">
         Registrá un nombre en el dominio <code class="bg-gray-100 px-1 rounded">usuarios.cfp</code> asociado a tu cuenta.
@@ -99,6 +211,13 @@ const registerSuccess = ref(false)
 const alreadyRegistered = ref(false)
 const userEnsTemporal = ref(null)
 
+const interfaces = ref({ addr: false, text: false, name: false })
+const textFields = ref({ email: "", url: "", description: "" })
+const savingField = ref(null)
+const textError = ref(null)
+const textSuccess = ref(null)
+const copied = ref(false)
+
 const ensLoading = computed(() => ens.loading)
 
 watch(account, async () => {
@@ -111,14 +230,31 @@ watch(account, async () => {
   const name = await ens.reverseResolve(account.value)
   if (name && name.endsWith(".usuarios.cfp")) {
     alreadyRegistered.value = true
-  }
-  userEnsTemporal.value = await ens.fetchUserEnsTemporal()
-  if (userEnsTemporal.value) {
-    ensName.value = userEnsTemporal.value.name
+    ensName.value = name
+    await loadDashboard(name)
+  } else {
+    alreadyRegistered.value = false
+    userEnsTemporal.value = await ens.fetchUserEnsTemporal()
+    if (userEnsTemporal.value) {
+      ensName.value = userEnsTemporal.value.name
+    }
   }
 }, { immediate: true })
 
+async function loadDashboard(name) {
+  interfaces.value = await ens.checkResolverSupportsInterface(name)
+  if (interfaces.value.text) {
+    const [email, url, description] = await Promise.all([
+      ens.getTextRecord(name, "email"),
+      ens.getTextRecord(name, "url"),
+      ens.getTextRecord(name, "description"),
+    ])
+    textFields.value = { email, url, description }
+  }
+}
+
 watch(ensName, async (val) => {
+  if (alreadyRegistered.value) return
   hasSpaces.value = /\s/.test(val)
   if (!val || val.length < 2 || hasSpaces.value) {
     nameAvailable.value = false
@@ -170,5 +306,30 @@ async function handleRegister() {
     }
     step.value = "idle"
   }
+}
+
+async function saveTextRecord(key, value) {
+  textError.value = null
+  textSuccess.value = null
+  savingField.value = key
+  try {
+    await ens.setTextRecord(ensName.value, key, value.trim())
+    textSuccess.value = `Registro "${key}" guardado correctamente.`
+    setTimeout(() => { textSuccess.value = null }, 3000)
+  } catch (err) {
+    if (err.code === "ACTION_REJECTED" || err.code === 4001) {
+      textError.value = "Transacción rechazada en MetaMask"
+    } else {
+      textError.value = err.message || "Error al guardar registro"
+    }
+  } finally {
+    savingField.value = null
+  }
+}
+
+function copyAddress() {
+  navigator.clipboard.writeText(account.value)
+  copied.value = true
+  setTimeout(() => { copied.value = false }, 2000)
 }
 </script>

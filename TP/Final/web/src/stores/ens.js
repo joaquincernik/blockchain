@@ -71,6 +71,59 @@ export const useEnsStore = defineStore("ens", () => {
     }
   }
 
+  // --- Resolver helpers ---
+
+  function getResolver(signerOrProvider) {
+    return new ethers.Contract(resolverAddress.value, resolverAbi.value, signerOrProvider)
+  }
+
+  async function checkResolverSupportsInterface(ensName) {
+    if (!resolverAddress.value || !ensName) return { addr: false, text: false, name: false }
+    try {
+      const provider = new ethers.JsonRpcProvider(contract.hardhatUrl)
+      const resolver = getResolver(provider)
+      const [addr, text, name] = await Promise.all([
+        resolver.supportsInterface("0xeec17cde"),
+        resolver.supportsInterface("0x4920eeb0"),
+        resolver.supportsInterface("0x1e281622"),
+      ])
+      return { addr, text, name }
+    } catch (err) {
+      console.error("checkResolverSupportsInterface error:", err)
+      return { addr: false, text: false, name: false }
+    }
+  }
+
+  async function getTextRecord(ensName, key) {
+    if (!resolverAddress.value || !ensName || !key) return ""
+    try {
+      const provider = new ethers.JsonRpcProvider(contract.hardhatUrl)
+      const resolver = getResolver(provider)
+      const nameNode = ethers.namehash(ensName)
+      const value = await resolver.text(nameNode, key)
+      return value || ""
+    } catch (err) {
+      console.error("getTextRecord error:", err)
+      return ""
+    }
+  }
+
+  async function setTextRecord(ensName, key, value) {
+    if (!blockchain.signer || !resolverAddress.value || !ensName) {
+      throw new Error("Faltan datos de configuración ENS o wallet no conectada")
+    }
+    loading.value = true
+    try {
+      const resolver = getResolver(blockchain.signer)
+      const nameNode = ethers.namehash(ensName)
+      const tx = await resolver.setText(nameNode, key, value)
+      await tx.wait()
+      return true
+    } finally {
+      loading.value = false
+    }
+  }
+
   // --- ENS User Temporal helpers ---
 
   async function saveUserEnsTemporal(name, step) {
@@ -380,6 +433,10 @@ export const useEnsStore = defineStore("ens", () => {
     checkNameAvailable,
     resolveName,
     reverseResolve,
+    getResolver,
+    checkResolverSupportsInterface,
+    getTextRecord,
+    setTextRecord,
     registerUserENS,
     registerCallENS,
     configureCallENS,

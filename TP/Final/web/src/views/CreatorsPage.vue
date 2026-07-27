@@ -25,6 +25,7 @@
             <th class="px-4 py-3 font-medium">Nombre</th>
             <th class="px-4 py-3 font-medium">Nonce</th>
             <th class="px-4 py-3 font-medium">Estado</th>
+            <th v-if="hasAnyText" class="px-4 py-3 font-medium">Text</th>
           </tr>
         </thead>
         <tbody class="divide-y divide-gray-100">
@@ -50,6 +51,14 @@
                 Registrado
               </span>
             </td>
+            <td v-if="hasAnyText" class="px-4 py-3 text-gray-700 text-xs">
+              <template v-if="textRecordsMap.get(c.address.toLowerCase())">
+                <div v-for="entry in formatTextRecords(c.address)" :key="entry.key" class="mb-0.5">
+                  <span class="font-medium">{{ entry.key }}:</span> {{ entry.value }}
+                </div>
+              </template>
+              <span v-else class="text-gray-400">—</span>
+            </td>
           </tr>
         </tbody>
       </table>
@@ -62,15 +71,19 @@ import { ref, reactive, watch } from "vue"
 import axios from "axios"
 import { useContractStore } from "../stores/contract"
 import { useEnsDisplay } from "../composables/useEnsDisplay"
+import { useEnsStore } from "../stores/ens"
 
 const contract = useContractStore()
 const { ensNameFor } = useEnsDisplay()
+const ens = useEnsStore()
 
 const creators = ref([])
 const loading = ref(false)
 const error = ref(null)
 const ensMap = reactive(new Map())
 const revealedAddresses = ref(new Set())
+const textRecordsMap = reactive(new Map())
+const hasAnyText = ref(false)
 
 function toggleAddress(address) {
   const s = new Set(revealedAddresses.value)
@@ -82,24 +95,70 @@ function toggleAddress(address) {
   revealedAddresses.value = s
 }
 
+const TEXT_KEYS = ["email", "url", "description"]
+const TEXT_LABELS = { email: "Email", url: "URL", description: "Descripción" }
+
+function formatTextRecords(address) {
+  const rec = textRecordsMap.get(address.toLowerCase())
+  if (!rec) return []
+  return TEXT_KEYS
+    .filter(k => rec[k])
+    .map(k => ({ key: TEXT_LABELS[k], value: rec[k] }))
+}
+
 watch([() => contract.factoryABI, () => contract.factoryAddress], () => {
   loadData()
 }, { immediate: true })
+
+async function loadTextRecords() {
+  const entries = await Promise.all(
+    creators.value
+      .filter(c => c.status === "authorized")
+      .map(async (c) => {
+        const name = ensMap.get(c.address.toLowerCase()) || c.ensName
+        if (!name) return [c.address.toLowerCase(), null]
+        try {
+          const [email, url, description] = await Promise.all([
+            ens.getTextRecord(name, "email"),
+            ens.getTextRecord(name, "url"),
+            ens.getTextRecord(name, "description")
+          ])
+          const rec = { email, url, description }
+          const hasAny = TEXT_KEYS.some(k => rec[k])
+          return [c.address.toLowerCase(), hasAny ? rec : null]
+        } catch {
+          return [c.address.toLowerCase(), null]
+        }
+      })
+  )
+  for (const [addr, rec] of entries) {
+    if (rec) {
+      textRecordsMap.set(addr, rec)
+      hasAnyText.value = true
+    }
+  }
+}
 
 async function loadData() {
   if (!contract.factoryABI || !contract.factoryAddress) return
 
   loading.value = true
   error.value = null
+  hasAnyText.value = false
+  textRecordsMap.clear()
 
   try {
     const res = await axios.get(`${contract.apiUrl}/creators`)
     creators.value = res.data
-    for (const c of res.data) {
+
+    const namePromises = res.data.map(c =>
       ensNameFor(c.address).then(name => {
         ensMap.set(c.address.toLowerCase(), name)
       })
-    }
+    )
+    await Promise.all(namePromises)
+
+    await loadTextRecords()
   } catch (err) {
     error.value = err.message
   } finally {
