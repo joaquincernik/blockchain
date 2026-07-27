@@ -5,6 +5,7 @@ import "./ENSRegistry.sol";
 import "./interfaces/IAddrResolver.sol";
 import "./interfaces/ITextResolver.sol";
 import "./interfaces/INameResolver.sol";
+import "@openzeppelin/contracts/utils/introspection/ERC165.sol";
 
 /**
  * PublicResolver — resolutor de registros ENS.
@@ -21,7 +22,7 @@ import "./interfaces/INameResolver.sol";
  * Autorización: solo el propietario del nodo en el registro (o un operador
  * aprobado con setApprovalForAll) puede modificar sus registros.
  */
-contract PublicResolver is IAddrResolver, ITextResolver, INameResolver {
+contract PublicResolver is IAddrResolver, ITextResolver, INameResolver, ERC165 {
 
     ENSRegistry public immutable registry;
 
@@ -37,6 +38,23 @@ contract PublicResolver is IAddrResolver, ITextResolver, INameResolver {
     constructor(ENSRegistry _registry) {
         registry = _registry;
     }
+
+    function supportsInterface(bytes4 interfaceId) public view override returns (bool) {
+        return interfaceId == type(IAddrResolver).interfaceId
+            || interfaceId == type(ITextResolver).interfaceId
+            || interfaceId == type(INameResolver).interfaceId
+            || super.supportsInterface(interfaceId);
+    }
+
+    /*
+npx hardhat console --network localhost
+> const { ethers } = await hre.network.create();
+> const resolver = await ethers.getContractAt("PublicResolver", '0xf6Cdb3D61Eb85040c706C5E536a4c07dCCF8faaa')
+undefined
+> bool = await resolver.supportsInterface("0x01ffc9a7")
+true
+
+    */
 
     modifier authorised(bytes32 node) {
         address nodeOwner = registry.owner(node);
