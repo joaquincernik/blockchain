@@ -58,12 +58,12 @@
         </div>
       </div>
 
-      <div v-if="!blockchain.account"
+      <div v-if="!blockchain.account && callInfo?.hasGuarantee"
         class="px-4 py-3 bg-yellow-50 border border-yellow-200 text-yellow-800 text-sm rounded-lg mb-4">
         Conectá tu wallet para ver opciones de entrega y devolución.
       </div>
 
-      <div v-else class="space-y-3">
+      <div v-if="blockchain.account" class="space-y-3">
         <div v-if="isCreator && callInfo.hasGuarantee && callClosed && !callInfo.finalized"
           class="px-4 py-3 bg-amber-50 border border-amber-200 text-amber-800 text-sm rounded-lg">
           Este llamado requiere finalización del creador.
@@ -109,28 +109,28 @@
           class="px-4 py-3 bg-green-50 border border-green-200 text-green-800 text-sm rounded-lg">
           <span class="font-semibold">Tu oferta fue seleccionada.</span> Tu propuesta fue elegida por el creador del llamado.
         </div>
+      </div>
 
-        <div v-if="!callInfo.hasGuarantee && callClosed && !callInfo.finalized"
-          class="px-4 py-3 bg-blue-50 border border-blue-200 text-blue-800 text-sm rounded-lg">
-          Llamado anónimo — Podés entregar archivos si presentaste propuesta.
-          <RouterLink :to="`/deliver/${callId}`"
-            class="ml-2 text-blue-700 underline font-medium">
-            Entregar archivos →
-          </RouterLink>
-        </div>
-        <div v-else-if="!callInfo.hasGuarantee && (!callClosed || callInfo.finalized)"
-          class="px-4 py-3 bg-gray-50 border border-gray-200 text-gray-400 text-sm rounded-lg">
-          {{ callInfo.finalized ? 'La entrega de archivos ya no está disponible.' : 'La entrega de archivos estará disponible después del cierre del llamado.' }}
-        </div>
-
-        <RouterLink v-if="callClosed" :to="`/deliveries/${callId}`"
-          class="block px-4 py-3 bg-white border border-gray-200 rounded-lg text-sm text-red-600 hover:text-red-700 hover:border-red-300 transition-colors text-center font-medium">
-          Ver entregas del llamado
+      <div v-if="!callInfo?.hasGuarantee && callClosed && !callInfo?.finalized"
+        class="px-4 py-3 bg-blue-50 border border-blue-200 text-blue-800 text-sm rounded-lg mb-3">
+        Llamado anónimo — Podés entregar archivos si presentaste propuesta.
+        <RouterLink :to="`/deliver/${callId}`"
+          class="ml-2 text-blue-700 underline font-medium">
+          Entregar archivos →
         </RouterLink>
-        <div v-else
-          class="block px-4 py-3 bg-gray-50 border border-gray-200 rounded-lg text-sm text-gray-400 text-center">
-          Las entregas estarán disponibles después del cierre del llamado.
-        </div>
+      </div>
+      <div v-else-if="!callInfo?.hasGuarantee && (!callClosed || callInfo?.finalized)"
+        class="px-4 py-3 bg-gray-50 border border-gray-200 text-gray-400 text-sm rounded-lg mb-3">
+        {{ callInfo?.finalized ? 'La entrega de archivos ya no está disponible.' : 'La entrega de archivos estará disponible después del cierre del llamado.' }}
+      </div>
+
+      <RouterLink v-if="callClosed" :to="`/deliveries/${callId}`"
+        class="block px-4 py-3 bg-white border border-gray-200 rounded-lg text-sm text-red-600 hover:text-red-700 hover:border-red-300 transition-colors text-center font-medium">
+        Ver entregas del llamado
+      </RouterLink>
+      <div v-else
+        class="block px-4 py-3 bg-gray-50 border border-gray-200 rounded-lg text-sm text-gray-400 text-center">
+        Las entregas estarán disponibles después del cierre del llamado.
       </div>
     </template>
   </div>
@@ -269,14 +269,13 @@ watch([() => contract.factoryAddress, () => contract.factoryABI], async () => {
     } catch { /* empty */ }
 
     let creatorEns = ""
-    try {
-      creatorEns = await ensNameFor(callData.creator) || ""
-    } catch { /* empty */ }
-
     let callEns = ""
-    try {
-      callEns = await ensNameFor(callData.cfp) || ""
-    } catch { /* empty */ }
+    ensNameFor(callData.creator).then(name => {
+      if (callInfo.value) callInfo.value.creatorEns = name || ""
+    })
+    ensNameFor(callData.cfp).then(name => {
+      if (callInfo.value) callInfo.value.callEns = name || ""
+    })
 
     isCreator.value = account.value && callData.creator.toLowerCase() === account.value.toLowerCase()
 

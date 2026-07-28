@@ -3,6 +3,7 @@ pragma solidity ^0.8.19;
 
 import "./ENSRegistry.sol";
 import "./interfaces/INameResolver.sol";
+import "./interfaces/IAddrResolver.sol";
 
 /**
  * ReverseRegistrar — permite asociar una dirección Ethereum a un nombre ENS.
@@ -85,6 +86,13 @@ contract ReverseRegistrar {
     {
         require(address(defaultResolver) != address(0), "ReverseRegistrar: sin resolutor");
 
+        // Anti-spoofing: verificar que el nombre resuelve hacia la dirección
+        bytes32 nameNode = _namehash(name);
+        address nameResolver = registry.resolver(nameNode);
+        require(nameResolver != address(0), "ReverseRegistrar: nombre sin resolutor");
+        address resolved = IAddrResolver(nameResolver).addr(nameNode);
+        require(resolved == addr, "ReverseRegistrar: nombre no apunta a la direccion");
+
         bytes32 labelHash = _labelHash(addr);
 
         // Creamos el subnode con este contrato como propietario temporal para
@@ -123,5 +131,25 @@ contract ReverseRegistrar {
             value >>= 4;
         }
         return result;
+    }
+
+    function _namehash(string calldata name) internal pure returns (bytes32) {
+        bytes32 current = bytes32(0);
+        uint256 length = bytes(name).length;
+        if (length == 0) return current;
+
+        uint256 labelStart = length;
+        for (uint256 i = length; i > 0; i--) {
+            if (bytes(name)[i - 1] == 0x2e) {
+                if (labelStart > i) {
+                    current = keccak256(abi.encodePacked(current, keccak256(bytes(name[i:labelStart]))));
+                }
+                labelStart = i - 1;
+            }
+        }
+        if (labelStart > 0) {
+            current = keccak256(abi.encodePacked(current, keccak256(bytes(name[0:labelStart]))));
+        }
+        return current;
     }
 }

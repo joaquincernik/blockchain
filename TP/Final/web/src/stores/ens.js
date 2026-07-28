@@ -210,6 +210,7 @@ export const useEnsStore = defineStore("ens", () => {
   // --- Registration flows ---
 
   async function registerUserENS(name, { startStep = 1 } = {}) {
+    name = name.toLowerCase()
     if (!blockchain.signer || !registryAddress.value || !resolverAddress.value) {
       throw new Error("Faltan datos de configuración ENS o wallet no conectada")
     }
@@ -292,6 +293,7 @@ export const useEnsStore = defineStore("ens", () => {
   }
 
   async function registerCallENS(name, { callId = null, startStep = 1 } = {}) {
+    name = name.toLowerCase()
     if (!blockchain.signer || !registryAddress.value || !resolverAddress.value) {
       throw new Error("Faltan datos de configuración ENS o wallet no conectada")
     }
@@ -342,6 +344,7 @@ export const useEnsStore = defineStore("ens", () => {
   }
 
   async function configureCallENS(name, cfpAddress, callId, { startStep = 1, total = 3 } = {}) {
+    name = name.toLowerCase()
     if (!blockchain.signer || !registryAddress.value || !resolverAddress.value) {
       throw new Error("Faltan datos de configuración ENS o wallet no conectada")
     }

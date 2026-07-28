@@ -153,7 +153,7 @@
       <div v-if="step === 'idle'">
         <label class="block text-sm font-medium text-gray-700 mb-1">Nombre deseado</label>
         <div class="flex gap-2">
-          <input v-model="ensName" type="text" placeholder="mi nombre" :disabled="!!userEnsTemporal"
+          <input :value="ensName" @input="ensName = $event.target.value.toLowerCase()" type="text" placeholder="mi nombre" :disabled="!!userEnsTemporal"
             class="flex-1 px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-red-500 focus:border-red-500 disabled:bg-gray-100 disabled:text-gray-500" />
           <span class="flex items-center px-3 py-2 bg-gray-100 border border-gray-300 rounded-lg text-sm text-gray-500">
             .usuarios.cfp
@@ -292,7 +292,7 @@ async function handleRegister() {
     alreadyRegistered.value = true
 
     setTimeout(() => {
-      router.push("/register")
+      window.location.reload()
     }, 1500)
   } catch (err) {
     if (err.code === "ACTION_REJECTED" || err.code === 4001) {

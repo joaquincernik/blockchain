@@ -149,26 +149,36 @@ function handleFileUpload(e) {
         return
       }
 
+      let hasGuarantee = false
       try {
-        const senderRes = await axios.get(`${apiUrl}/proposal-data/${parsed.callId}/${parsed.proposalId}`)
-        const storedRes = await axios.get(`${apiUrl}/calls/${parsed.callId}/receipt/${senderRes.data.sender}`)
-        const stored = storedRes.data
-
-        const diffs = []
-        if (parsed.proposalId !== stored.proposalId) diffs.push("proposalId")
-        if (parsed.callId !== stored.callId) diffs.push("callId")
-        if (JSON.stringify(parsed.data?.title) !== JSON.stringify(stored.data?.title)) diffs.push("título")
-        if (JSON.stringify(parsed.data?.description) !== JSON.stringify(stored.data?.description)) diffs.push("descripción")
-        if (JSON.stringify(parsed.data?.files) !== JSON.stringify(stored.data?.files)) diffs.push("archivos")
-        if (JSON.stringify(parsed.proof) !== JSON.stringify(stored.proof)) diffs.push("proof")
-
-        if (diffs.length > 0) {
-          parseError.value = `El recibo ha sido modificado respecto al almacenado en el servidor. Campos alterados: ${diffs.join(", ")}`
-          comparingReceipt.value = false
-          return
-        }
+        const callRes = await axios.get(`${apiUrl}/calls/${parsed.callId}`)
+        hasGuarantee = callRes.data.guaranteeAmount && callRes.data.guaranteeAmount !== "0"
       } catch {
-        // No stored receipt found (old receipt without store-receipt) — allow without comparing
+        // Can't determine — skip server comparison
+      }
+
+      if (hasGuarantee) {
+        try {
+          const senderRes = await axios.get(`${apiUrl}/proposal-data/${parsed.callId}/${parsed.proposalId}`)
+          const storedRes = await axios.get(`${apiUrl}/calls/${parsed.callId}/receipt/${senderRes.data.sender}`)
+          const stored = storedRes.data
+
+          const diffs = []
+          if (parsed.proposalId !== stored.proposalId) diffs.push("proposalId")
+          if (parsed.callId !== stored.callId) diffs.push("callId")
+          if (JSON.stringify(parsed.data?.title) !== JSON.stringify(stored.data?.title)) diffs.push("título")
+          if (JSON.stringify(parsed.data?.description) !== JSON.stringify(stored.data?.description)) diffs.push("descripción")
+          if (JSON.stringify(parsed.data?.files) !== JSON.stringify(stored.data?.files)) diffs.push("archivos")
+          if (JSON.stringify(parsed.proof) !== JSON.stringify(stored.proof)) diffs.push("proof")
+
+          if (diffs.length > 0) {
+            parseError.value = `El recibo ha sido modificado respecto al almacenado en el servidor. Campos alterados: ${diffs.join(", ")}`
+            comparingReceipt.value = false
+            return
+          }
+        } catch {
+          // No stored receipt found — allow without comparing
+        }
       }
 
       receipt.value = parsed
@@ -194,7 +204,9 @@ async function verifyOnChain() {
       timestamp: res.data.timestamp,
       estado: res.data.estado,
     }
-    chainEnsName.value = await ensNameFor(res.data.sender)
+    ensNameFor(res.data.sender).then(name => {
+      chainEnsName.value = name
+    })
   } catch (err) {
     if (err.response?.status === 404) {
       chainResult.value = { exists: false }
