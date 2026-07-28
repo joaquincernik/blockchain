@@ -247,10 +247,11 @@ onMounted(async () => {
       }))
 
     const cfpAddrs = [...new Set(calls.value.map(c => c.cfp).filter(Boolean))]
-    await Promise.all(cfpAddrs.map(async (addr) => {
-      const name = await ensNameFor(addr)
-      if (name) cfpEnsMap.set(addr.toLowerCase(), name)
-    }))
+    cfpAddrs.forEach(addr => {
+      ensNameFor(addr).then(name => {
+        if (name) cfpEnsMap.set(addr.toLowerCase(), name)
+      })
+    })
 
     const closedWithGuarantee = calls.value.filter(c => !c._open && c.guaranteeAmount && c.guaranteeAmount !== '0')
     if (closedWithGuarantee.length > 0 && contract.factoryAddress && contract.factoryABI) {

@@ -82,7 +82,7 @@
         <div>
           <label class="block text-sm font-medium text-gray-700 mb-1">Nombre del llamado (ENS)</label>
           <div class="flex gap-2">
-            <input v-model="callEnsName" type="text" placeholder="mi-llamado"
+            <input :value="callEnsName" @input="callEnsName = $event.target.value.toLowerCase()" type="text" placeholder="mi-llamado"
               :disabled="!!callEnsTemporal"
               class="flex-1 px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-red-500 focus:border-red-500 disabled:bg-gray-100 disabled:text-gray-500" />
             <span class="flex items-center px-3 py-2 bg-gray-100 border border-gray-300 rounded-lg text-sm text-gray-500">

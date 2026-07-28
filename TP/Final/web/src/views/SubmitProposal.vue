@@ -26,7 +26,7 @@
         Conectá tu wallet de Metamask para presentar propuesta en este llamado.
       </div>
 
-      <div v-if="userEnsChecked && !userHasEns"
+      <div v-if="hasGuarantee && userEnsChecked && !userHasEns"
         class="px-4 py-3 bg-yellow-50 border border-yellow-200 text-yellow-800 text-sm rounded-lg mb-4">
         Necesitás tener registrado un nombre ENS para presentar propuestas.
         <RouterLink to="/register-ens" class="underline font-medium ml-1">Registrar ENS →</RouterLink>
@@ -45,7 +45,7 @@
           class="text-amber-700 underline ml-1">Comprar tokens</RouterLink>
       </div>
 
-      <div v-if="proposalTemporal"
+      <div v-if="hasGuarantee && proposalTemporal"
         class="px-4 py-3 bg-blue-50 border border-blue-200 text-blue-800 text-sm rounded-lg mb-4">
         Tenés una propuesta con garantía pendiente de registración en el llamado.
         <button @click="resumeProposal" :disabled="submitting"
@@ -54,7 +54,7 @@
         </button>
       </div>
 
-      <div v-if="userEnsChecked && userHasEns && !alreadySubmitted" class="bg-white border border-gray-200 rounded-lg p-6 max-w-lg space-y-4">
+      <div v-if="userEnsChecked && (!hasGuarantee || userHasEns) && !alreadySubmitted" class="bg-white border border-gray-200 rounded-lg p-6 max-w-lg space-y-4">
         <div class="text-sm text-gray-500 mb-2">
           Llamado:
           <span v-if="showCallAddress" class="font-mono text-xs text-gray-700">{{ cfpAddress }}</span>
@@ -199,7 +199,7 @@ const canSubmit = computed(() => {
   if (!callId.value || !title.value.trim()) return false
   if (files.value.length === 0) return false
   if (submitting.value) return false
-  if (!userHasEns.value) return false
+  if (hasGuarantee.value && !userHasEns.value) return false
   if (hasGuarantee.value && !blockchain.account) return false
   return true
 })

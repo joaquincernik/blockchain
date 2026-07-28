@@ -111,15 +111,12 @@ onMounted(async () => {
     const res = await axios.get(`${apiUrl}/deliveries/${callId.value}/proposals`)
     proposals.value = res.data
     const senders = [...new Set(res.data.map(p => p.sender))]
-    const results = await Promise.all(senders.map(async (addr) => {
-      const name = await ensNameFor(addr)
-      return { addr, name }
-    }))
-    const map = {}
-    for (const { addr, name } of results) {
-      map[addr] = name
-    }
-    ensNames.value = map
+    ensNames.value = {}
+    senders.forEach(addr => {
+      ensNameFor(addr).then(name => {
+        ensNames.value[addr] = name
+      })
+    })
   } catch {
     error.value = "Error al cargar entregas"
   } finally {
