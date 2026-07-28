@@ -33,7 +33,9 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 
 const RPC_URL = process.argv[2] ?? "http://127.0.0.1:8545";
 const MNEMONIC = process.env.CFP_MNEMONIC;
-const MNEMONIC_ADMIN = process.env.CFP_MNEMONIC_ADMIN ?? "vague sister random solution wagon style mom alter truly code wisdom winter";
+const MNEMONIC_ADMIN =
+  process.env.CFP_MNEMONIC_ADMIN ??
+  "vague sister random solution wagon style mom alter truly code wisdom winter";
 
 function loadArtifact(name) {
   return JSON.parse(
@@ -53,16 +55,23 @@ const provider = new ethersLib.JsonRpcProvider(RPC_URL, undefined, {
 });
 const deployer = ethersLib.HDNodeWallet.fromPhrase(MNEMONIC).connect(provider);
 
-const walletApi = ethersLib.HDNodeWallet.fromPhrase(MNEMONIC_ADMIN).connect(provider);
+const walletApi =
+  ethersLib.HDNodeWallet.fromPhrase(MNEMONIC_ADMIN).connect(provider);
 const mnemonicApi = walletApi.mnemonic.phrase;
 const adminAddress = walletApi.address;
 
-console.log(`Deploying CFPFactory + ENS stack from ${deployer.address} on ${RPC_URL}...`);
+console.log(
+  `Deploying CFPFactory + ENS stack from ${deployer.address} on ${RPC_URL}...`,
+);
 
 // ── 1. Desplegar CFPFactory ────────────────────────────────────────────────
 
 const factoryArtifact = loadArtifact("CFPFactory");
-const factory = new ethersLib.ContractFactory(factoryArtifact.abi, factoryArtifact.bytecode, deployer);
+const factory = new ethersLib.ContractFactory(
+  factoryArtifact.abi,
+  factoryArtifact.bytecode,
+  deployer,
+);
 const cfpFactory = await factory.deploy(adminAddress);
 await cfpFactory.waitForDeployment();
 const cfpFactoryAddress = await cfpFactory.getAddress();
@@ -71,8 +80,16 @@ console.log(`CFPFactory deployed at: ${cfpFactoryAddress}`);
 // ── 2. Desplegar CFPToken ─────────────────────────────────────────────────
 
 const tokenArtifact = loadArtifact("CFPToken");
-const tokenFactory = new ethersLib.ContractFactory(tokenArtifact.abi, tokenArtifact.bytecode, deployer);
-const cfptToken = await tokenFactory.deploy("CFP Token", "CFPT", ethersLib.parseEther("0.1"));
+const tokenFactory = new ethersLib.ContractFactory(
+  tokenArtifact.abi,
+  tokenArtifact.bytecode,
+  deployer,
+);
+const cfptToken = await tokenFactory.deploy(
+  "CFP Token",
+  "CFPT",
+  ethersLib.parseEther("0.1"),
+);
 await cfptToken.waitForDeployment();
 const tokenAddress = await cfptToken.getAddress();
 console.log(`CFPToken deployed at: ${tokenAddress}`);
@@ -84,66 +101,94 @@ const publicResolverArtifact = loadArtifact("PublicResolver");
 const reverseRegistrarArtifact = loadArtifact("ReverseRegistrar");
 const fifsRegistrarArtifact = loadArtifact("FIFSRegistrar");
 
-const ensRegistry = await (new ethersLib.ContractFactory(
-  ensRegistryArtifact.abi, ensRegistryArtifact.bytecode, deployer
-)).deploy();
+const ensRegistry = await new ethersLib.ContractFactory(
+  ensRegistryArtifact.abi,
+  ensRegistryArtifact.bytecode,
+  deployer,
+).deploy();
 await ensRegistry.waitForDeployment();
 const ensRegistryAddress = await ensRegistry.getAddress();
 console.log(`ENSRegistry deployed at: ${ensRegistryAddress}`);
 
-const publicResolver = await (new ethersLib.ContractFactory(
-  publicResolverArtifact.abi, publicResolverArtifact.bytecode, deployer
-)).deploy(ensRegistryAddress);
+const publicResolver = await new ethersLib.ContractFactory(
+  publicResolverArtifact.abi,
+  publicResolverArtifact.bytecode,
+  deployer,
+).deploy(ensRegistryAddress);
 await publicResolver.waitForDeployment();
 const publicResolverAddress = await publicResolver.getAddress();
 console.log(`PublicResolver deployed at: ${publicResolverAddress}`);
 
-const reverseRegistrar = await (new ethersLib.ContractFactory(
-  reverseRegistrarArtifact.abi, reverseRegistrarArtifact.bytecode, deployer
-)).deploy(ensRegistryAddress);
+const reverseRegistrar = await new ethersLib.ContractFactory(
+  reverseRegistrarArtifact.abi,
+  reverseRegistrarArtifact.bytecode,
+  deployer,
+).deploy(ensRegistryAddress);
 await reverseRegistrar.waitForDeployment();
 const reverseRegistrarAddress = await reverseRegistrar.getAddress();
 console.log(`ReverseRegistrar deployed at: ${reverseRegistrarAddress}`);
 
 // Dos FIFSRegistrars: uno para usuarios.cfp y otro para llamados.cfp
-const usuariosRegistrar = await (new ethersLib.ContractFactory(
-  fifsRegistrarArtifact.abi, fifsRegistrarArtifact.bytecode, deployer
-)).deploy(ensRegistryAddress, ethersLib.namehash("usuarios.cfp"));
+const usuariosRegistrar = await new ethersLib.ContractFactory(
+  fifsRegistrarArtifact.abi,
+  fifsRegistrarArtifact.bytecode,
+  deployer,
+).deploy(ensRegistryAddress, ethersLib.namehash("usuarios.cfp"));
 await usuariosRegistrar.waitForDeployment();
 const usuariosRegistrarAddress = await usuariosRegistrar.getAddress();
-console.log(`FIFSRegistrar (usuarios.cfp) deployed at: ${usuariosRegistrarAddress}`);
+console.log(
+  `FIFSRegistrar (usuarios.cfp) deployed at: ${usuariosRegistrarAddress}`,
+);
 
-const llamadosRegistrar = await (new ethersLib.ContractFactory(
-  fifsRegistrarArtifact.abi, fifsRegistrarArtifact.bytecode, deployer
-)).deploy(ensRegistryAddress, ethersLib.namehash("llamados.cfp"));
+const llamadosRegistrar = await new ethersLib.ContractFactory(
+  fifsRegistrarArtifact.abi,
+  fifsRegistrarArtifact.bytecode,
+  deployer,
+).deploy(ensRegistryAddress, ethersLib.namehash("llamados.cfp"));
 await llamadosRegistrar.waitForDeployment();
 const llamadosRegistrarAddress = await llamadosRegistrar.getAddress();
-console.log(`FIFSRegistrar (llamados.cfp) deployed at: ${llamadosRegistrarAddress}`);
+console.log(
+  `FIFSRegistrar (llamados.cfp) deployed at: ${llamadosRegistrarAddress}`,
+);
 
 // ── 3. Configurar árbol de nodos ENS ───────────────────────────────────────
 
 const ZERO_HASH = ethersLib.ZeroHash;
 
 // Root → "cfp" (TLD) → owner: deployer (mismo que CFPFactory owner)
-const cfpNode = await ensRegistry.setSubnodeOwner(ZERO_HASH, labelHash("cfp"), deployer.address);
+const cfpNode = await ensRegistry.setSubnodeOwner(
+  ZERO_HASH,
+  labelHash("cfp"),
+  deployer.address,
+);
 console.log("\nÁrbol ENS configurado:");
 
 // "cfp" → "usuarios" → owner: FIFSRegistrar de usuarios
 const usuariosNode = await ensRegistry.setSubnodeOwner(
-  ethersLib.namehash("cfp"), labelHash("usuarios"), usuariosRegistrarAddress
+  ethersLib.namehash("cfp"),
+  labelHash("usuarios"),
+  usuariosRegistrarAddress,
 );
 
 // "cfp" → "llamados" → owner: FIFSRegistrar de llamados
 const llamadosNode = await ensRegistry.setSubnodeOwner(
-  ethersLib.namehash("cfp"), labelHash("llamados"), llamadosRegistrarAddress
+  ethersLib.namehash("cfp"),
+  labelHash("llamados"),
+  llamadosRegistrarAddress,
 );
 
 // root → "reverse" → owner: deployer
-await ensRegistry.setSubnodeOwner(ZERO_HASH, labelHash("reverse"), deployer.address);
+await ensRegistry.setSubnodeOwner(
+  ZERO_HASH,
+  labelHash("reverse"),
+  deployer.address,
+);
 
 // "reverse" → "addr" → owner: ReverseRegistrar
 await ensRegistry.setSubnodeOwner(
-  ethersLib.namehash("reverse"), labelHash("addr"), reverseRegistrarAddress
+  ethersLib.namehash("reverse"),
+  labelHash("addr"),
+  reverseRegistrarAddress,
 );
 
 // Configurar resolutor por defecto del ReverseRegistrar
@@ -188,7 +233,10 @@ const reverseRegistrarAsDeployer = new ethersLib.Contract(
   reverseRegistrarArtifact.abi,
   deployer,
 );
-const tx4 = await reverseRegistrarAsDeployer.setNameFor(adminAddress, adminFullEns);
+const tx4 = await reverseRegistrarAsDeployer.setNameFor(
+  adminAddress,
+  adminFullEns,
+);
 await tx4.wait();
 console.log(`${adminAddress} → ${adminFullEns} (resolución inversa)`);
 

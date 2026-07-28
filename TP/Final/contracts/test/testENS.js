@@ -201,24 +201,58 @@ describe("ReverseRegistrar", function () {
   });
 
   it("setName crea el nodo inverso para la dirección del llamante", async function () {
-    const { registry, reverseRegistrar, alice } = await loadFixture(deployENSFixture);
+    const { registry, resolver, registrar, reverseRegistrar, alice } = await loadFixture(deployENSFixture);
+    const aliceNode = ensNamehash("alice.cfp");
+    await registrar.register(labelHash("alice"), alice.address);
+    await registry.connect(alice).setResolver(aliceNode, resolver.target);
+    await resolver.connect(alice).setAddr(aliceNode, alice.address);
     await reverseRegistrar.connect(alice).setName("alice.cfp");
     const reverseNode = ensNamehash(alice.address.slice(2).toLowerCase() + ".addr.reverse");
     expect(await registry.resolver(reverseNode)).to.not.equal(ZERO_ADDR);
   });
 
   it("el nombre inverso queda registrado en el resolutor", async function () {
-    const { resolver, reverseRegistrar, alice } = await loadFixture(deployENSFixture);
+    const { registry, resolver, registrar, reverseRegistrar, alice } = await loadFixture(deployENSFixture);
+    const aliceNode = ensNamehash("alice.cfp");
+    await registrar.register(labelHash("alice"), alice.address);
+    await registry.connect(alice).setResolver(aliceNode, resolver.target);
+    await resolver.connect(alice).setAddr(aliceNode, alice.address);
     await reverseRegistrar.connect(alice).setName("alice.cfp");
     const reverseNode = ensNamehash(alice.address.slice(2).toLowerCase() + ".addr.reverse");
     expect(await resolver.name(reverseNode)).to.equal("alice.cfp");
   });
 
   it("setNameFor registra el nombre para una address arbitraria", async function () {
-    const { registry, resolver, reverseRegistrar, bob } = await loadFixture(deployENSFixture);
+    const { registry, resolver, registrar, reverseRegistrar, bob } = await loadFixture(deployENSFixture);
+    const customNode = ensNamehash("custom.cfp");
+    await registrar.register(labelHash("custom"), bob.address);
+    await registry.connect(bob).setResolver(customNode, resolver.target);
+    await resolver.connect(bob).setAddr(customNode, bob.address);
     await reverseRegistrar.connect(bob).setNameFor(bob.address, "custom.cfp");
     const reverseNode = ensNamehash(bob.address.slice(2).toLowerCase() + ".addr.reverse");
     expect(await resolver.name(reverseNode)).to.equal("custom.cfp");
+  });
+
+  it("setName falla si el nombre no resuelve a la dirección del llamante", async function () {
+    const { registry, resolver, registrar, reverseRegistrar, alice } = await loadFixture(deployENSFixture);
+    const aliceNode = ensNamehash("alice.cfp");
+    await registrar.register(labelHash("alice"), alice.address);
+    await registry.connect(alice).setResolver(aliceNode, resolver.target);
+    await resolver.connect(alice).setAddr(aliceNode, alice.address);
+    await expect(
+      reverseRegistrar.connect(alice).setName("bob.cfp")
+    ).to.be.revertedWith("ReverseRegistrar: nombre sin resolutor");
+  });
+
+  it("setNameFor falla si el nombre no resuelve a la dirección objetivo", async function () {
+    const { registry, resolver, registrar, reverseRegistrar, alice, bob } = await loadFixture(deployENSFixture);
+    const aliceNode = ensNamehash("alice.cfp");
+    await registrar.register(labelHash("alice"), alice.address);
+    await registry.connect(alice).setResolver(aliceNode, resolver.target);
+    await resolver.connect(alice).setAddr(aliceNode, alice.address);
+    await expect(
+      reverseRegistrar.connect(bob).setNameFor(bob.address, "alice.cfp")
+    ).to.be.revertedWith("ReverseRegistrar: nombre no apunta a la direccion");
   });
 
   it("falla si no hay resolutor por defecto configurado", async function () {
