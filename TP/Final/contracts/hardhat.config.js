@@ -11,7 +11,15 @@ export default defineConfig({
     hardhatMocha,
     hardhatNetworkHelpers,
   ],
-  solidity: "0.8.19",
+  solidity: {
+    version: "0.8.19",
+    settings: {
+      optimizer: {
+        enabled: true,
+        runs: 200,
+      },
+    },
+  },
   networks: {
     node: {
       type: "edr-simulated", // Le avisa al motor moderno que es el nodo local

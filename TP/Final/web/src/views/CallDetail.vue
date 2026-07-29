@@ -109,6 +109,17 @@
           class="px-4 py-3 bg-green-50 border border-green-200 text-green-800 text-sm rounded-lg">
           <span class="font-semibold">Tu oferta fue seleccionada.</span> Tu propuesta fue elegida por el creador del llamado.
         </div>
+
+        <div v-if="!isCreator && callInfo?.hasGuarantee && callClosed && !callInfo?.finalized && userDeposited && !userHasProposal"
+          class="px-4 py-3 bg-amber-50 border border-amber-200 text-amber-800 text-sm rounded-lg">
+          <div class="flex items-center justify-between flex-wrap gap-2">
+            <span>Depositaste una garantía en este llamado pero no registraste una propuesta. Podés retirar tus tokens.</span>
+            <button @click="handleWithdrawGuarantee" :disabled="withdrawing"
+              class="font-medium text-amber-900 hover:text-amber-950 underline disabled:opacity-50">
+              {{ withdrawing ? 'Retirando…' : 'Retirar garantía' }}
+            </button>
+          </div>
+        </div>
       </div>
 
       <div v-if="!callInfo?.hasGuarantee && callClosed && !callInfo?.finalized"
@@ -161,6 +172,8 @@ const isCreator = ref(false)
 const userHasProposal = ref(false)
 const userIsRefundable = ref(false)
 const userAlreadyClaimed = ref(false)
+const userDeposited = ref(false)
+const withdrawing = ref(false)
 const deliveredCount = ref(0)
 const deliveryTotal = ref(0)
 
@@ -213,9 +226,12 @@ async function checkUserProposal(cfpAddress) {
       "function finalized() view returns (bool)",
       "function refundable(address) view returns (bool)",
       "function hasClaimed(address) view returns (bool)",
+      "function depositors(address) view returns (bool)",
     ]
     const cfp = new ethers.Contract(cfpAddress, cfpAbi, provider)
     const count = Number(await cfp.proposalCount())
+
+    userDeposited.value = await cfp.depositors(account.value)
 
     for (let i = 0; i < count; i++) {
       const pHash = await cfp.proposals(i)
@@ -231,6 +247,25 @@ async function checkUserProposal(cfpAddress) {
       }
     }
   } catch { /* empty */ }
+}
+
+async function handleWithdrawGuarantee() {
+  if (!blockchain.signer || !callInfo.value?.cfp || !contract.cfpABI) return
+  withdrawing.value = true
+  try {
+    const cfp = new ethers.Contract(callInfo.value.cfp, contract.cfpABI, blockchain.signer)
+    const tx = await cfp.withdrawGuarantee()
+    await tx.wait()
+    userDeposited.value = false
+  } catch (err) {
+    if (err.code === "ACTION_REJECTED" || err.code === 4001) {
+      // user cancelled — do nothing
+    } else {
+      error.value = err.reason || err.data?.message || err.message || "Error al retirar garantía"
+    }
+  } finally {
+    withdrawing.value = false
+  }
 }
 
 watch([() => contract.factoryAddress, () => contract.factoryABI], async () => {

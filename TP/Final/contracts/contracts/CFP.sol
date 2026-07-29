@@ -19,6 +19,7 @@ contract CFP {
 
     event CallFinalized(address indexed creator, bytes32 callId);
     event RefundClaimed(address indexed proposer, uint256 amount);
+    event GuaranteeWithdrawn(address indexed proposer, uint256 amount);
 
     // Estructura que representa una propuesta
     struct ProposalData {
@@ -50,6 +51,8 @@ contract CFP {
     bool public finalized;
     mapping(address => bool) public refundable;
     mapping(address => bool) public hasClaimed;
+    mapping(address => bool) public depositors;
+    mapping(address => bool) public hasSubmitted;
 
     // Devuelve los datos asociados con una propuesta
     function proposalData(
@@ -240,6 +243,7 @@ contract CFP {
             block.timestamp
         );
         proposalsList.push(proposal);
+        hasSubmitted[msg.sender] = true;
         emit ProposalRegistered(proposal, msg.sender, block.number);
     }
 
@@ -253,6 +257,26 @@ contract CFP {
             token.transferFrom(proposer, address(this), guaranteeAmount),
             unicode"Transferencia de garantía fallida"
         );
+        depositors[proposer] = true;
+    }
+
+    /** Permite a un oferente retirar su garantía antes de registrar una propuesta.
+     *  Solo funciona si el oferente depositó tokens pero aún no registró propuesta.
+     *  Marca al oferente como ya reclamado para evitar doble cobro vía claimRefund.
+     */
+    function withdrawGuarantee() public {
+        require(guaranteeAmount > 0, unicode"Este llamado no requiere garantía");
+        require(depositors[msg.sender], unicode"No has depositado garantía");
+        require(!hasSubmitted[msg.sender], unicode"Ya registraste una propuesta");
+        require(!hasClaimed[msg.sender], unicode"Ya gestionaste tu garantía");
+
+        depositors[msg.sender] = false;
+        hasClaimed[msg.sender] = true;
+        require(
+            token.transfer(msg.sender, guaranteeAmount),
+            unicode"Transferencia de devolución fallida"
+        );
+        emit GuaranteeWithdrawn(msg.sender, guaranteeAmount);
     }
 
     /** Finaliza el llamado y establece quiénes tienen derecho a devolución.

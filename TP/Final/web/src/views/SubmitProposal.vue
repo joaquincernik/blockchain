@@ -45,15 +45,31 @@
           class="text-amber-700 underline ml-1">Comprar tokens</RouterLink>
       </div>
 
-      <div v-if="hasGuarantee && proposalTemporal"
-        class="px-4 py-3 bg-blue-50 border border-blue-200 text-blue-800 text-sm rounded-lg mb-4">
-        Tenés una propuesta con garantía pendiente de registración en el llamado.
-        <button @click="resumeProposal" :disabled="submitting"
-          class="ml-2 font-medium text-blue-900 hover:text-blue-950 underline disabled:opacity-50">
-          {{ submitting ? txStep : 'Completar registro →' }}
+      <div v-if="hasGuarantee && blockchain.account && !alreadySubmitted && !proposalTemporal && pendingAllowance"
+        class="px-4 py-3 bg-yellow-50 border border-yellow-200 text-yellow-800 text-sm rounded-lg mb-4">
+        <strong>Approve pendiente</strong> — Aprobaste el uso de tokens para este llamado pero no completaste el depósito.
+        <button @click="revokeAllowance" :disabled="revoking"
+          class="ml-2 font-medium text-yellow-900 hover:text-yellow-950 underline disabled:opacity-50">
+          {{ revoking ? 'Revocando…' : 'Revocar approve' }}
         </button>
       </div>
 
+      <div v-if="hasGuarantee && proposalTemporal"
+        class="px-4 py-3 bg-blue-50 border border-blue-200 text-blue-800 text-sm rounded-lg mb-4">
+        <div class="flex items-center justify-between flex-wrap gap-2">
+          <span>Tenés una propuesta con garantía pendiente de registración en el llamado.</span>
+          <div class="flex gap-3">
+            <!-- <button v-if="!callClosed" @click="resumeProposal" :disabled="submitting"
+              class="font-medium text-blue-900 hover:text-blue-950 underline disabled:opacity-50">
+              {{ submitting ? txStep : 'Completar registro →' }}
+            </button> -->
+            <button @click="withdrawGuarantee" :disabled="withdrawing"
+              class="font-medium text-red-700 hover:text-red-800 underline disabled:opacity-50">
+              {{ withdrawing ? 'Retirando…' : 'Retirar garantía' }}
+            </button>
+          </div>
+        </div>
+      </div>
       <div v-if="userEnsChecked && (!hasGuarantee || userHasEns) && !alreadySubmitted" class="bg-white border border-gray-200 rounded-lg p-6 max-w-lg space-y-4">
         <div class="text-sm text-gray-500 mb-2">
           Llamado:
@@ -194,6 +210,10 @@ const userHasEns = ref(false)
 const userEnsChecked = ref(false)
 const alreadySubmitted = ref(false)
 const proposalTemporal = ref(null)
+const pendingAllowance = ref(false)
+const revoking = ref(false)
+const withdrawing = ref(false)
+const callClosed = ref(false)
 
 const canSubmit = computed(() => {
   if (!callId.value || !title.value.trim()) return false
@@ -275,28 +295,33 @@ async function handleSubmit() {
       const proposalId = merkleRes.data.proposalId
       const proof = merkleRes.data.proof
 
-      txStep.value = "TX 1/3: Aprobando tokens..."
-      await tokenStore.approve(cfpAddress.value, guaranteeAmount.value)
+      const cfp = new ethers.Contract(cfpAddress.value, contract.cfpABI, blockchain.signer)
 
-      txStep.value = "TX 2/3: Depositing garantía..."
-      const cfpAbi = [
-        "function depositGuarantee(address proposer)",
-        "function submitProposalWithGuarantee(bytes32 proposal)"
-      ]
-      const cfp = new ethers.Contract(cfpAddress.value, cfpAbi, blockchain.signer)
-      const tx2 = await cfp.depositGuarantee(blockchain.account)
-      await tx2.wait()
+      if (proposalTemporal.value) {
+        txStep.value = "TX 3/3: Registrando propuesta..."
+      } else {
+        const currentAllowance = await tokenStore.allowance(cfpAddress.value)
+        if (currentAllowance < guaranteeAmount.value) {
+          txStep.value = "TX 1/3: Aprobando tokens..."
+          await tokenStore.approve(cfpAddress.value, guaranteeAmount.value)
+        }
 
-      try {
-        await axios.post(`${contract.apiUrl}/proposal-temporal`, {
-          proposalId,
-          callId: callId.value.toLowerCase(),
-          address: blockchain.account,
-          step: 1,
-        })
-      } catch { /* temporal is best-effort */ }
+        txStep.value = "TX 2/3: Depositing garantía..."
+        const tx2 = await cfp.depositGuarantee(blockchain.account)
+        await tx2.wait()
 
-      txStep.value = "TX 3/3: Registrando propuesta..."
+        try {
+          await axios.post(`${contract.apiUrl}/proposal-temporal`, {
+            proposalId,
+            callId: callId.value.toLowerCase(),
+            address: blockchain.account,
+            step: 1,
+          })
+        } catch { /* temporal is best-effort */ }
+
+        txStep.value = "TX 3/3: Registrando propuesta..."
+      }
+
       const tx3 = await cfp.submitProposalWithGuarantee(proposalId)
       const receipt3 = await tx3.wait()
 
@@ -392,10 +417,7 @@ async function resumeProposal() {
 
   try {
     txStep.value = "TX 3/3: Registrando propuesta..."
-    const cfpAbi = [
-      "function submitProposalWithGuarantee(bytes32 proposal)"
-    ]
-    const cfp = new ethers.Contract(cfpAddress.value, cfpAbi, blockchain.signer)
+    const cfp = new ethers.Contract(cfpAddress.value, contract.cfpABI, blockchain.signer)
     const tx3 = await cfp.submitProposalWithGuarantee(temp.proposalId)
     const receipt3 = await tx3.wait()
 
@@ -447,6 +469,46 @@ async function resumeProposal() {
   }
 }
 
+async function revokeAllowance() {
+  revoking.value = true
+  try {
+    await tokenStore.approve(cfpAddress.value, 0n)
+    pendingAllowance.value = false
+  } catch (err) {
+    if (err.code === "ACTION_REJECTED" || err.code === 4001) {
+      // user cancelled the revoke tx — do nothing
+    } else {
+      submitError.value = "Error al revocar el approve"
+    }
+  } finally {
+    revoking.value = false
+  }
+}
+
+async function withdrawGuarantee() {
+  withdrawing.value = true
+  try {
+    const cfp = new ethers.Contract(cfpAddress.value, contract.cfpABI, blockchain.signer)
+    const tx = await cfp.withdrawGuarantee()
+    await tx.wait()
+    const pid = proposalTemporal.value?.proposalId
+    proposalTemporal.value = null
+    if (pid) {
+      try {
+        await axios.delete(`${contract.apiUrl}/proposal-temporal/${pid}`)
+      } catch { /* best-effort */ }
+    }
+  } catch (err) {
+    if (err.code === "ACTION_REJECTED" || err.code === 4001) {
+      // user cancelled — do nothing
+    } else {
+      submitError.value = err.reason || err.data?.message || err.message || "Error al retirar garantía"
+    }
+  } finally {
+    withdrawing.value = false
+  }
+}
+
 function downloadReceipt() {
   const blob = new Blob([JSON.stringify(receipt.value, null, 2)], { type: "application/json" })
   const url = URL.createObjectURL(blob)
@@ -474,6 +536,11 @@ onMounted(async () => {
     }
     if (cfpAddress.value) {
       callEnsName.value = await ensNameFor(cfpAddress.value)
+      try {
+        const ctRes = await axios.get(`${contract.apiUrl}/closing-time/${callId.value}`)
+        const ct = new Date(ctRes.data.closingTime)
+        callClosed.value = ct < new Date()
+      } catch { /* empty */ }
     }
     if (account.value) {
       await ensStore.fetchUserEnsName(account.value)
@@ -490,6 +557,12 @@ onMounted(async () => {
             proposalTemporal.value = tempRes.data
           }
         } catch { /* empty */ }
+        if (!proposalTemporal.value) {
+          try {
+            const allowed = await tokenStore.allowance(cfpAddress.value)
+            if (allowed > 0n) pendingAllowance.value = true
+          } catch { /* empty */ }
+        }
       }
     }
     userEnsChecked.value = true

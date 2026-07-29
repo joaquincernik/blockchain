@@ -10,7 +10,7 @@ import {
 } from "../middlewares/middlewares.js";
 import * as cfpController from "../controllers/cfpController.js";
 
-export default function createCfpRoutes({ factoryABI, CFP_TOKEN_ADDRESS, tokenABI }) {
+export default function createCfpRoutes({ factoryABI, cfpABI, CFP_TOKEN_ADDRESS, tokenABI }) {
   const router = Router();
 
   const provider = new ethers.JsonRpcProvider("http://127.0.0.1:8545", undefined, {
@@ -58,7 +58,7 @@ export default function createCfpRoutes({ factoryABI, CFP_TOKEN_ADDRESS, tokenAB
   router.get("/closing-time/:call_id", cfpController.closingTime);
   router.get("/contract-address", cfpController.contractAddress);
   router.get("/contract-abi", (req, res) => {
-    res.status(200).json({ factoryABI });
+    res.status(200).json({ factoryABI, cfpABI });
   });
   router.get("/contract-owner", cfpController.contractOwner);
 

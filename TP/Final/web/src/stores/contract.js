@@ -8,6 +8,7 @@ export const useContractStore = defineStore("contract", () => {
   const hardhatUrl = "http://127.0.0.1:8545"
 
   const factoryABI = ref(null)
+  const cfpABI = ref(null)
   const factoryAddress = ref(null)
   const adminAddress = ref(null)
   const ownerAddress = ref(null)
@@ -19,7 +20,10 @@ export const useContractStore = defineStore("contract", () => {
     const requests = [
       axios.get(`${apiUrl}/contract-owner`).then(r => { ownerAddress.value = r.data.address }).catch(() => {}),
       axios.get(`${apiUrl}/admin/address`).then(r => { adminAddress.value = r.data.address }).catch(() => {}),
-      axios.get(`${apiUrl}/contract-abi`).then(r => { factoryABI.value = r.data.factoryABI }).catch(() => {}),
+      axios.get(`${apiUrl}/contract-abi`).then(r => {
+        factoryABI.value = r.data.factoryABI
+        cfpABI.value = r.data.cfpABI
+      }).catch(() => {}),
       axios.get(`${apiUrl}/contract-address`).then(r => { factoryAddress.value = r.data.address }).catch(() => {}),
       axios.get(`${apiUrl}/token/config`).then(r => {
         tokenAddress.value = r.data.address
@@ -34,5 +38,5 @@ export const useContractStore = defineStore("contract", () => {
     return new ethers.Contract(factoryAddress.value, factoryABI.value, signerOrProvider)
   }
 
-  return { apiUrl, hardhatUrl, factoryABI, factoryAddress, adminAddress, ownerAddress, tokenAddress, tokenABI, fetchConfig, getContract }
+  return { apiUrl, hardhatUrl, factoryABI, cfpABI, factoryAddress, adminAddress, ownerAddress, tokenAddress, tokenABI, fetchConfig, getContract }
 })

@@ -74,7 +74,7 @@ import createRegistrationRoutes from "./routes/registrationRoutes.js";
 import createProposalRoutes from "./routes/proposalRoutes.js";
 import createDeliveryRoutes from "./routes/deliveryRoutes.js";
 
-app.use(createCfpRoutes({ factoryABI, CFP_TOKEN_ADDRESS, tokenABI }));
+app.use(createCfpRoutes({ factoryABI, cfpABI, CFP_TOKEN_ADDRESS, tokenABI }));
 app.use(createEnsRoutes({ ensRegistryAbi, ensResolverAbi }));
 app.use(createRegistrationRoutes());
 app.use(createProposalRoutes());
