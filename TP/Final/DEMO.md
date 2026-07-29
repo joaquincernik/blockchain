@@ -32,3 +32,14 @@
 - Proposer: Sistemas UBA
 - Título de propuesta: Adquisición para laboratorio
 - Descripción: $1.700.000 ARS por el lote completo con fines educativos. Pago por transferencia bancaria a 15 días. Retiro coordinado en una semana. Adjuntamos orden de compra y certificación presupuestaria.
+
+## Flujo Normal
+- Procesos de Call con garantias
+- Procesos de Call sin garantias
+
+## Prueba de seguridad
+- Cancelamiento de steps en transacciones
+- Upload de distinta cantidad de archivos
+- Upload de recibo cambiado
+- Upload de archivos modificados
+- Mostrar panel ENS de la otra rama

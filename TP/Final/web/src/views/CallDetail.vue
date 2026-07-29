@@ -289,13 +289,14 @@ watch([() => contract.factoryAddress, () => contract.factoryABI], async () => {
     } catch { /* empty */ }
 
     let creatorEns = ""
+    try {
+      creatorEns = await ensNameFor(callData.creator) || ""
+    } catch { /* empty */ }
+
     let callEns = ""
-    ensNameFor(callData.creator).then(name => {
-      if (callInfo.value) callInfo.value.creatorEns = name || ""
-    })
-    ensNameFor(callData.cfp).then(name => {
-      if (callInfo.value) callInfo.value.callEns = name || ""
-    })
+    try {
+      callEns = await ensNameFor(callData.cfp) || ""
+    } catch { /* empty */ }
 
     isCreator.value = account.value && callData.creator.toLowerCase() === account.value.toLowerCase()
 
