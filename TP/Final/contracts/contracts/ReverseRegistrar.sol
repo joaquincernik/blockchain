@@ -69,6 +69,20 @@ contract ReverseRegistrar {
     }
 
     /**
+     * Ídem setNameFor pero permite especificar el owner del nodo reverso.
+     * Útil cuando un contrato (ej: CFPFactory) configura el reverse de otra
+     * dirección pero quiere que el dueño sea un tercero (ej: el creador).
+     *
+     * @param addr  La dirección cuyo reverse se quiere configurar
+     * @param owner La dirección que recibirá la propiedad del nodo reverso
+     * @param name  El nombre ENS a asociar
+     * @return node El nodo inverso creado
+     */
+    function setNameFor(address addr, address owner, string calldata name) external returns (bytes32) {
+        return _setName(addr, owner, name);
+    }
+
+    /**
      * Calcula el nodo inverso de una dirección:
      *   keccak256(ADDR_REVERSE_NODE ‖ keccak256(<addr_hex_lowercase>))
      */
