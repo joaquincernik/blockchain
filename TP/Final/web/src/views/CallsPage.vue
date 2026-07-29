@@ -258,15 +258,11 @@ onMounted(async () => {
       try {
         const provider = new ethers.JsonRpcProvider(contract.hardhatUrl)
         const factory = new ethers.Contract(contract.factoryAddress, contract.factoryABI, provider)
-        const cfpAbi = [
-          "function finalized() view returns (bool)",
-          "function guaranteeAmount() view returns (uint256)",
-        ]
         await Promise.all(closedWithGuarantee.map(async (c) => {
           try {
             const callInfo = await factory.calls(c.callId)
             if (callInfo.cfp && callInfo.cfp !== ethers.ZeroAddress) {
-              const cfp = new ethers.Contract(callInfo.cfp, cfpAbi, provider)
+              const cfp = new ethers.Contract(callInfo.cfp, contract.cfpABI, provider)
               c.finalized = await cfp.finalized()
               c.hasGuarantee = (await cfp.guaranteeAmount()) > 0n
             }

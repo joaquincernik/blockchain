@@ -222,13 +222,7 @@ async function loadCreatedCalls() {
 
       if (cfpAddress) {
         try {
-          const cfpAbi = [
-            "function closingTime() view returns (uint256)",
-            "function guaranteeAmount() view returns (uint256)",
-            "function finalized() view returns (bool)",
-            "function proposalCount() view returns (uint256)",
-          ]
-          const cfp = new ethers.Contract(cfpAddress, cfpAbi, provider)
+          const cfp = new ethers.Contract(cfpAddress, contract.cfpABI, provider)
           closingTimeTs = await cfp.closingTime()
           guaranteeAmount = (await cfp.guaranteeAmount()).toString()
           isFinalized = await cfp.finalized()

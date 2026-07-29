@@ -39,6 +39,19 @@
             <span class="text-gray-500 w-20">Dominio:</span>
             <span class="text-gray-700">usuarios.cfp</span>
           </div>
+          <div v-if="originalTextValues.email" class="flex items-center gap-2">
+            <span class="text-gray-500 w-20">Email:</span>
+            <span class="text-gray-700 break-all">{{ originalTextValues.email }}</span>
+          </div>
+          <div v-if="originalTextValues.url" class="flex items-center gap-2">
+            <span class="text-gray-500 w-20">URL:</span>
+            <span class="text-gray-700 break-all">{{ originalTextValues.url }}</span>
+          </div>
+          <div v-if="originalTextValues.avatar" class="flex items-center gap-3 pt-2">
+            <img :src="originalTextValues.avatar" alt="Avatar"
+              class="w-12 h-12 rounded-full object-cover border border-gray-200" />
+            <span class="text-gray-500 text-xs">avatar</span>
+          </div>
         </div>
       </div>
 
@@ -90,7 +103,7 @@
             <input v-model="textFields.email" type="email" placeholder="tu@email.com"
               class="flex-1 px-3 py-1.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-red-500 focus:border-red-500" />
             <button @click="saveTextRecord('email', textFields.email)"
-              :disabled="savingField === 'email' || !textFields.email.trim()"
+              :disabled="savingField === 'email' || !textFields.email.trim() || textFields.email.trim() === originalTextValues.email"
               class="px-3 py-1.5 bg-red-600 text-white text-xs rounded-lg hover:bg-red-700 disabled:opacity-50 transition-colors">
               {{ savingField === 'email' ? 'Guardando…' : 'Guardar' }}
             </button>
@@ -104,23 +117,23 @@
             <input v-model="textFields.url" type="url" placeholder="https://..."
               class="flex-1 px-3 py-1.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-red-500 focus:border-red-500" />
             <button @click="saveTextRecord('url', textFields.url)"
-              :disabled="savingField === 'url' || !textFields.url.trim()"
+              :disabled="savingField === 'url' || !textFields.url.trim() || textFields.url.trim() === originalTextValues.url"
               class="px-3 py-1.5 bg-red-600 text-white text-xs rounded-lg hover:bg-red-700 disabled:opacity-50 transition-colors">
               {{ savingField === 'url' ? 'Guardando…' : 'Guardar' }}
             </button>
           </div>
         </div>
 
-        <!-- Description -->
+        <!-- Avatar -->
         <div class="space-y-1">
-          <label class="block text-xs font-medium text-gray-600">Descripción</label>
-          <div class="flex gap-2 items-start">
-            <textarea v-model="textFields.description" rows="2" placeholder="Breve descripción..."
+          <label class="block text-xs font-medium text-gray-600">Avatar</label>
+          <div class="flex gap-2">
+            <input v-model="textFields.avatar" type="url" placeholder="https://example.com/avatar.png"
               class="flex-1 px-3 py-1.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-red-500 focus:border-red-500" />
-            <button @click="saveTextRecord('description', textFields.description)"
-              :disabled="savingField === 'description' || !textFields.description.trim()"
-              class="px-3 py-1.5 bg-red-600 text-white text-xs rounded-lg hover:bg-red-700 disabled:opacity-50 transition-colors mt-0.5">
-              {{ savingField === 'description' ? 'Guardando…' : 'Guardar' }}
+            <button @click="saveTextRecord('avatar', textFields.avatar)"
+              :disabled="savingField === 'avatar' || !textFields.avatar.trim() || textFields.avatar.trim() === originalTextValues.avatar"
+              class="px-3 py-1.5 bg-red-600 text-white text-xs rounded-lg hover:bg-red-700 disabled:opacity-50 transition-colors">
+              {{ savingField === 'avatar' ? 'Guardando…' : 'Guardar' }}
             </button>
           </div>
         </div>
@@ -128,11 +141,15 @@
 
       <!-- Action -->
       <div class="bg-white border border-gray-200 rounded-lg p-6 max-w-lg">
-        <RouterLink to="/register"
+        <RouterLink v-if="!isCreatorAuthorized" to="/register"
           class="inline-flex items-center gap-1 px-4 py-2 bg-red-600 text-white text-sm rounded-lg hover:bg-red-700 transition-colors">
           Continuar con el registro como creador
           <span>&rarr;</span>
         </RouterLink>
+        <div v-else class="text-sm text-gray-600">
+          Ya estás registrado como creador.
+          <RouterLink to="/my-calls" class="text-red-600 underline ml-1">Ir a mis llamados &rarr;</RouterLink>
+        </div>
       </div>
     </div>
 
@@ -187,6 +204,7 @@
 <script setup>
 import { ref, watch, computed } from "vue"
 import { useRouter } from "vue-router"
+import axios from "axios"
 import { storeToRefs } from "pinia"
 import { useBlockchainStore } from "../stores/blockchain"
 import { useContractStore } from "../stores/contract"
@@ -209,10 +227,12 @@ const step = ref("idle")
 const registerError = ref(null)
 const registerSuccess = ref(false)
 const alreadyRegistered = ref(false)
+const isCreatorAuthorized = ref(false)
 const userEnsTemporal = ref(null)
 
 const interfaces = ref({ addr: false, text: false, name: false })
-const textFields = ref({ email: "", url: "", description: "" })
+const textFields = ref({ email: "", url: "", avatar: "" })
+const originalTextValues = ref({ email: "", url: "", avatar: "" })
 const savingField = ref(null)
 const textError = ref(null)
 const textSuccess = ref(null)
@@ -230,8 +250,15 @@ watch(account, async () => {
   const name = await ens.reverseResolve(account.value)
   if (name && name.endsWith(".usuarios.cfp")) {
     alreadyRegistered.value = true
+    isCreatorAuthorized.value = false
     ensName.value = name
     await loadDashboard(name)
+    try {
+      const { data } = await axios.get(`${contract.apiUrl}/authorized/${account.value}`)
+      isCreatorAuthorized.value = data.authorized
+    } catch {
+      isCreatorAuthorized.value = false
+    }
   } else {
     alreadyRegistered.value = false
     userEnsTemporal.value = await ens.fetchUserEnsTemporal()
@@ -244,12 +271,13 @@ watch(account, async () => {
 async function loadDashboard(name) {
   interfaces.value = await ens.checkResolverSupportsInterface(name)
   if (interfaces.value.text) {
-    const [email, url, description] = await Promise.all([
+    const [email, url, avatar] = await Promise.all([
       ens.getTextRecord(name, "email"),
       ens.getTextRecord(name, "url"),
-      ens.getTextRecord(name, "description"),
+      ens.getTextRecord(name, "avatar"),
     ])
-    textFields.value = { email, url, description }
+    textFields.value = { email, url, avatar }
+    originalTextValues.value = { email, url, avatar }
   }
 }
 

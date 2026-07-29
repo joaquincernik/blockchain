@@ -219,16 +219,7 @@ async function checkUserProposal(cfpAddress) {
 
   try {
     const provider = new ethers.JsonRpcProvider(contract.hardhatUrl)
-    const cfpAbi = [
-      "function proposalCount() view returns (uint256)",
-      "function proposals(uint256) view returns (bytes32)",
-      "function proposalData(bytes32) view returns (tuple(address sender, uint256 blockNumber, uint256 timestamp))",
-      "function finalized() view returns (bool)",
-      "function refundable(address) view returns (bool)",
-      "function hasClaimed(address) view returns (bool)",
-      "function depositors(address) view returns (bool)",
-    ]
-    const cfp = new ethers.Contract(cfpAddress, cfpAbi, provider)
+    const cfp = new ethers.Contract(cfpAddress, contract.cfpABI, provider)
     const count = Number(await cfp.proposalCount())
 
     userDeposited.value = await cfp.depositors(account.value)
@@ -281,13 +272,7 @@ watch([() => contract.factoryAddress, () => contract.factoryABI], async () => {
       return
     }
 
-    const cfpAbi = [
-      "function closingTime() view returns (uint256)",
-      "function guaranteeAmount() view returns (uint256)",
-      "function finalized() view returns (bool)",
-      "function proposalCount() view returns (uint256)",
-    ]
-    const cfp = new ethers.Contract(callData.cfp, cfpAbi, provider)
+    const cfp = new ethers.Contract(callData.cfp, contract.cfpABI, provider)
 
     const closingTime = await cfp.closingTime()
     const guaranteeAmount = await cfp.guaranteeAmount()

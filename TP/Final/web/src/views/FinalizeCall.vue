@@ -243,14 +243,7 @@ watch([() => contract.factoryAddress, () => contract.factoryABI], async () => {
       return
     }
 
-    const cfpAbi = [
-      "function guaranteeAmount() view returns (uint256)",
-      "function finalized() view returns (bool)",
-      "function proposalCount() view returns (uint256)",
-      "function proposals(uint256) view returns (bytes32)",
-      "function proposalData(bytes32) view returns (tuple(address sender, uint256 blockNumber, uint256 timestamp))"
-    ]
-    const cfp = new ethers.Contract(callInfo.cfp, cfpAbi, provider)
+    const cfp = new ethers.Contract(callInfo.cfp, contract.cfpABI, provider)
 
     const ga = await cfp.guaranteeAmount()
     const fin = await cfp.finalized()

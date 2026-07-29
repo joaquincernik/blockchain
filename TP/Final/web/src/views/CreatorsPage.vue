@@ -54,7 +54,13 @@
             <td v-if="hasAnyText" class="px-4 py-3 text-gray-700 text-xs">
               <template v-if="textRecordsMap.get(c.address.toLowerCase())">
                 <div v-for="entry in formatTextRecords(c.address)" :key="entry.key" class="mb-0.5">
-                  <span class="font-medium">{{ entry.key }}:</span> {{ entry.value }}
+                  <template v-if="entry.key === 'Avatar'">
+                    <img :src="entry.value" alt="Avatar" class="w-8 h-8 rounded-full object-cover border border-gray-200 inline-block align-middle" />
+                    <span class="text-gray-400 ml-1">avatar</span>
+                  </template>
+                  <template v-else>
+                    <span class="font-medium">{{ entry.key }}:</span> {{ entry.value }}
+                  </template>
                 </div>
               </template>
               <span v-else class="text-gray-400">—</span>
@@ -95,8 +101,8 @@ function toggleAddress(address) {
   revealedAddresses.value = s
 }
 
-const TEXT_KEYS = ["email", "url", "description"]
-const TEXT_LABELS = { email: "Email", url: "URL", description: "Descripción" }
+const TEXT_KEYS = ["email", "url", "avatar"]
+const TEXT_LABELS = { email: "Email", url: "URL", avatar: "Avatar" }
 
 function formatTextRecords(address) {
   const rec = textRecordsMap.get(address.toLowerCase())
@@ -118,12 +124,12 @@ async function loadTextRecords() {
         const name = ensMap.get(c.address.toLowerCase()) || c.ensName
         if (!name) return [c.address.toLowerCase(), null]
         try {
-          const [email, url, description] = await Promise.all([
+          const [email, url, avatar] = await Promise.all([
             ens.getTextRecord(name, "email"),
             ens.getTextRecord(name, "url"),
-            ens.getTextRecord(name, "description")
+            ens.getTextRecord(name, "avatar")
           ])
-          const rec = { email, url, description }
+          const rec = { email, url, avatar }
           const hasAny = TEXT_KEYS.some(k => rec[k])
           return [c.address.toLowerCase(), hasAny ? rec : null]
         } catch {
@@ -158,6 +164,7 @@ async function loadData() {
     )
     await Promise.all(namePromises)
 
+    await ens.fetchConfig()
     await loadTextRecords()
   } catch (err) {
     error.value = err.message

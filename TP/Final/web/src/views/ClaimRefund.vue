@@ -110,14 +110,7 @@ async function handleClaim() {
     const c = new ethers.Contract(contract.factoryAddress, contract.factoryABI, blockchain.signer)
     const callInfo = await c.calls(callId.value)
 
-    const cfpAbi = [
-      "function claimRefund()",
-      "function finalized() view returns (bool)",
-      "function refundable(address) view returns (bool)",
-      "function hasClaimed(address) view returns (bool)",
-      "function guaranteeAmount() view returns (uint256)"
-    ]
-    const cfp = new ethers.Contract(callInfo.cfp, cfpAbi, blockchain.signer)
+    const cfp = new ethers.Contract(callInfo.cfp, contract.cfpABI, blockchain.signer)
     const tx = await cfp.claimRefund()
     await tx.wait()
     success.value = true
@@ -152,13 +145,7 @@ onMounted(async () => {
       return
     }
 
-    const cfpAbi = [
-      "function finalized() view returns (bool)",
-      "function refundable(address) view returns (bool)",
-      "function hasClaimed(address) view returns (bool)",
-      "function guaranteeAmount() view returns (uint256)"
-    ]
-    const cfp = new ethers.Contract(callInfo.cfp, cfpAbi, readProvider)
+    const cfp = new ethers.Contract(callInfo.cfp, contract.cfpABI, readProvider)
 
     callFinalized.value = await cfp.finalized()
     guaranteeAmount.value = await cfp.guaranteeAmount()
