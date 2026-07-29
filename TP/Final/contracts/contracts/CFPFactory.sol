@@ -5,6 +5,7 @@ import "./CFP.sol";
 
 interface IReverseRegistrar {
     function setNameFor(address addr, string calldata name) external returns (bytes32);
+    function setNameFor(address addr, address owner, string calldata name) external returns (bytes32);
 }
 
 contract CFPFactory {
@@ -175,7 +176,7 @@ contract CFPFactory {
         );
         address cfpAddress = address(cfpMapping[callId].cfp);
         require(cfpAddress != address(0), "El llamado no existe");
-        IReverseRegistrar(reverseRegistrar).setNameFor(cfpAddress, ensName);
+        IReverseRegistrar(reverseRegistrar).setNameFor(cfpAddress, msg.sender, ensName);
     }
 
     /** Finaliza un llamado con garantía y establece quiénes tienen derecho a devolución.
