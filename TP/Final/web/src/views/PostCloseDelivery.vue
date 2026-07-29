@@ -17,7 +17,9 @@
     <template v-if="!submitted">
       <div class="bg-white border border-gray-200 rounded-lg p-6 max-w-xl space-y-4">
         <div class="text-sm text-gray-500 mb-2">
-          Llamado: <span class="font-mono text-xs text-gray-700">{{ callId }}</span>
+          Llamado:
+          <span v-if="callEnsName" class="font-semibold text-gray-800">{{ callEnsName }}</span>
+          <!-- <span class="font-mono text-xs text-gray-700">{{ callEnsName ? '(' + callId + ')' : callId }}</span> -->
         </div>
 
         <div v-if="!callClosed" class="px-4 py-3 bg-yellow-50 border border-yellow-200 text-yellow-800 text-sm rounded-lg">
@@ -92,8 +94,10 @@ import { ref, computed, onMounted } from "vue"
 import { useRoute } from "vue-router"
 import axios from "axios"
 import { useContractStore } from "../stores/contract"
+import { useEnsDisplay } from "../composables/useEnsDisplay"
 
 const { apiUrl } = useContractStore()
+const { ensNameFor } = useEnsDisplay()
 const route = useRoute()
 const callId = computed(() => route.params.callId)
 
@@ -107,6 +111,7 @@ const submitting = ref(false)
 const submitError = ref(null)
 const submitted = ref(false)
 const reception = ref(null)
+const callEnsName = ref(null)
 
 let receiptFile = null
 
@@ -125,6 +130,13 @@ onMounted(async () => {
     try {
       const statusRes = await axios.get(`${apiUrl}/calls/${callId.value}/status`)
       callFinalized.value = statusRes.data.finalized
+    } catch { /* empty */ }
+    try {
+      const callRes = await axios.get(`${apiUrl}/calls/${callId.value}`)
+      if (callRes.data.cfp) {
+        const name = await ensNameFor(callRes.data.cfp)
+        if (name) callEnsName.value = name
+      }
     } catch { /* empty */ }
   } catch {
     error.value = "Error al cargar información del llamado"
