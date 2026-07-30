@@ -19,7 +19,7 @@ contract CFPToken is ERC20, Ownable {
         require(msg.value > 0, "Debes enviar ETH");
         uint256 tokens = msg.value * 1e18 / price;
         require(tokens > 0, "Monto insuficiente");
-        _mint(msg.sender, tokens);
+        _mint(msg.sender, tokens); //crear nuevos tokens desde 0
         emit TokensPurchased(msg.sender, msg.value, tokens);
     }
 
@@ -29,7 +29,7 @@ contract CFPToken is ERC20, Ownable {
         uint256 ethAmount = amount * price / 1e18;
         require(address(this).balance >= ethAmount, "ETH insuficiente en contrato");
         _burn(msg.sender, amount);
-        (bool ok, ) = payable(msg.sender).call{value: ethAmount}("");
+        (bool ok, ) = payable(msg.sender).call{value: ethAmount}(""); //bool vale true o fasle si salio mal
         require(ok, "Transferencia fallida");
         emit TokensRedeemed(msg.sender, amount, ethAmount);
     }
