@@ -4,6 +4,7 @@
 
 ### ENS: "iua"
 ### Nombre: "Equipo de ventas informaticas IUA"
+### Avatar https://i.pravatar.cc/300
 
 ## 2. Llamado 
 
